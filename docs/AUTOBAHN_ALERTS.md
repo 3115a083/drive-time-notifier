@@ -32,3 +32,11 @@ Leere Photon-Ergebnisse beendeten bisher den Fallback vor weiteren konfigurierte
 ## English summary
 
 Optional motorway monitoring defaults off. New future routes are saved locally, matched to directed motorway sections and checked once by Android, normally 60 minutes before departure. The bell manages per-trip enable/delete actions. Warnings describe possible delays from current reports, not a forecast or guaranteed clear-road assessment. Android may defer background checks. Optional Autobahn charging locations supplement existing destination searches. Version 1.4.1 is beta only; public 1.5 requires separate completion and release.
+
+## Aktion aus der Warnung
+
+Die Benachrichtigung nennt die passenden Abschnitte, deren gemeldete Zeitverluste und eine kombinierte Einschätzung. Räumlich überlappende Berichte werden nur einmal gezählt. Unbekannte bzw. nur teilweise befahrene Störungsdauern werden nicht als erfundene Minuten addiert.
+
+„Strecke neu berechnen“ öffnet bei einer aktuell ausgewählten verkehrsabhängigen Quelle die App mit gespeichertem Start, Ziel und Ankunftszeit und startet die Berechnung. Für diese Aktion sind ausschließlich konfigurierte verkehrsabhängige Routendienste zugelassen; ein stiller Fallback auf statische Fahrzeiten wird verhindert. Der Einstieg ist nicht exportiert; ein einmaliges internes Token verhindert, dass fremde Intents automatische API-Abfragen über die öffentliche Hauptaktivität auslösen.
+
+Bei statischer Quelle wird Google Maps angeboten. Die dokumentierte Maps-URL unterstützt Start/Ziel und Autofahrt, aber keinen Parameter für eine verlässliche Ankunftszeitübergabe. Deshalb zeigt die Übergabe Datum/Zeit mit Kopierknopf; in Maps muss „Ankunft bis“ manuell eingestellt werden. Kein erfundener oder undokumentierter `arrival_time`-Parameter. Keine Google-API-Schlüssel für diesen externen Link. Ist Maps nicht installiert, wird der Browser versucht. Referenz: https://developers.google.com/maps/documentation/urls/get-started#directions-action

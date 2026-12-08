@@ -25,6 +25,8 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@style/Theme.DriveTimeNotifier">
 
+        <activity android:name=".traffic.TrafficRecalculateActivity" android:exported="false" android:excludeFromRecents="true" />
+
         <activity
             android:name=".automation.ShortcutActionActivity"
             android:exported="false"

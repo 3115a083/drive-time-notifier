@@ -11,6 +11,20 @@ import kotlinx.coroutines.CancellationException
 class TrafficTest {
     private val route=listOf(RoadPoint(50.0,8.0),RoadPoint(50.01,8.0),RoadPoint(50.02,8.0))
     private fun jam(points:List<RoadPoint> = route,id:String="1",delay:Int?=20)=TrafficIncident(id,"A3",points,delay,false,true)
+    @Test fun recalculationTokenIsSingleUseAndMapsLinkEncodesAddresses() {
+        assertFalse(TrafficRecalculationGate.consume("forged"))
+        val token=TrafficRecalculationGate.issue()
+        assertTrue(TrafficRecalculationGate.consume(token));assertFalse(TrafficRecalculationGate.consume(token))
+        val url=TrafficRecalculationGate.mapsUrl("Start & street","Ziel #2")
+        assertTrue(url.contains("Start+%26+street"));assertTrue(url.contains("Ziel+%232"))
+        assertFalse(url.contains("arrival_time"))
+    }
+    @Test fun separateJamsCombineButOverlappingReportsDoNotDoubleCount() {
+        val a=listOf(RoadPoint(50.001,8.0),RoadPoint(50.005,8.0))
+        val b=listOf(RoadPoint(50.015,8.0),RoadPoint(50.019,8.0))
+        val result=TrafficPolicy.assess(route,listOf(jam(a,"first",12),jam(b,"second",18)))
+        assertEquals(30,result.delayMinutes);assertEquals(2,result.details.size)
+    }
     @Test fun matchingDirectionAndSections() {
         assertEquals(20,TrafficPolicy.assess(route,listOf(jam())).delayMinutes)
         assertEquals(0,TrafficPolicy.assess(route,listOf(jam(route.reversed()))).delayMinutes)

@@ -98,8 +98,11 @@ private enum class ParkingFeeStatus { FREE, PAID, UNKNOWN }
 
 @OptIn(ExperimentalMaterial3Api::class)
 class MainActivity : ComponentActivity() {
+    private var trafficRecalculationAuthorized = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        trafficRecalculationAuthorized = TrafficRecalculationGate.consume(intent.getStringExtra("traffic_recalculation_token"))
         if (intent.action == AutomationReceiver.ACTION_PROCESS_NEXT_DAY || intent.action == ACTION_NEXT_DRIVE) {
             // Exported activities cannot authenticate an external caller. Require a user gesture
             // before launching work which can write calendar entries or consume API quota.
@@ -253,10 +256,12 @@ class MainActivity : ComponentActivity() {
             } else {
                 PlannerScreen(
                     modifier = Modifier.padding(padding),
-                    settings = if (initialIntent.hasExtra("share_buffer_minutes")) settings.copy(
+                    settings = (if (initialIntent.hasExtra("share_buffer_minutes")) settings.copy(
                         bufferMinutes = initialIntent.getIntExtra("share_buffer_minutes", settings.bufferMinutes).coerceIn(0, 180),
                         dynamicBufferEnabled = false
-                    ) else settings,
+                    ) else settings).let { current ->
+                        if (trafficRecalculationAuthorized) current.withRoutingOrder(current.routingOrder().filter { it.trafficAware }.ifEmpty { listOf(RoutingProvider.GOOGLE) }) else current
+                    },
                     keyStore = keyStore,
                     calendarRepo = calendarRepo,
                     initialIntent = initialIntent,
@@ -350,7 +355,7 @@ class MainActivity : ComponentActivity() {
         var calendarNames by remember { mutableStateOf<Map<Long, String>>(emptyMap()) }
         var eventPickerRefreshing by remember { mutableStateOf(false) }
         var nextDriveShortcutHandled by rememberSaveable { mutableStateOf(false) }
-        var shortcutCalculatePending by remember { mutableStateOf(false) }
+        var shortcutCalculatePending by rememberSaveable { mutableStateOf(trafficRecalculationAuthorized) }
 
         val saveIcsLauncher = rememberLauncherForActivityResult(
             ActivityResultContracts.CreateDocument("text/calendar")
@@ -605,8 +610,8 @@ class MainActivity : ComponentActivity() {
                 count = parkingPois.size,
                 detail = if (unavailable) tr(
                     settings.language,
-                    "One of the selected charging sources is unavailable or only partial.",
-                    "Eine der gewählten Ladepunktquellen ist nicht erreichbar oder nur teilweise verfügbar."
+                    "OpenStreetMap is unavailable or only partial.",
+                    "OpenStreetMap ist nicht erreichbar oder nur teilweise verfügbar."
                 ) else ""
             )
         }

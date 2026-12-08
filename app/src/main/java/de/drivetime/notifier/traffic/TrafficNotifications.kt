@@ -23,15 +23,27 @@ object TrafficNotifications {
         (c.getSystemService(NotificationManager::class.java).getNotificationChannel(CHANNEL)?.importance!=NotificationManager.IMPORTANCE_NONE)
     fun cancel(c:Context,id:String)=NotificationManagerCompat.from(c).cancel(id,7401)
     fun message(l:AppLanguage,d:WatchedDrive,a:TrafficAssessment):String {
-        val risk=if(a.blocked||a.uncertain)tr(l,"Disruption on your route; delay cannot be reliably quantified. Check an earlier departure.",
-            "Störung auf deiner Strecke; Zeitverlust nicht zuverlässig bezifferbar. Frühere Abfahrt prüfen.")
-        else {
-            val earlier=(a.delayMinutes-d.baselineMinutes-d.bufferMinutes).coerceAtLeast(0)
-            tr(l,"Currently reported delay: about ${a.delayMinutes} min. After planned traffic and buffer: possibly $earlier min late. Consider leaving earlier.",
-                "Aktuell gemeldeter Zeitverlust: etwa ${a.delayMinutes} Min. Nach eingeplantem Verkehr und Puffer: möglicherweise $earlier Min. verspätet. Frühere Abfahrt prüfen.")
+        val earlier=(a.delayMinutes-d.baselineMinutes-d.bufferMinutes).coerceAtLeast(0)
+        val risk=if(a.blocked||a.uncertain)tr(l,
+            "Known combined delay: about ${a.delayMinutes} min; additional disruption cannot be quantified. Consider leaving earlier.",
+            "Bezifferbarer Zeitverlust zusammen: etwa ${a.delayMinutes} Min.; weitere Störung nicht bezifferbar. Frühere Abfahrt prüfen.")
+        else tr(l,"Combined reported delay: about ${a.delayMinutes} min. After planned traffic and buffer: possibly $earlier min late. Consider leaving earlier.",
+            "Gemeldeter Zeitverlust zusammen: etwa ${a.delayMinutes} Min. Nach eingeplantem Verkehr und Puffer: möglicherweise $earlier Min. verspätet. Frühere Abfahrt prüfen.")
+        val sections=a.details.take(12).joinToString("\n") {detail ->
+            val duration=when {
+                detail.blocked->tr(l,"closed; duration unknown","gesperrt; Dauer unbekannt")
+                detail.minutes==null->tr(l,"delay unknown","Verzögerung unbekannt")
+                else->tr(l,"about ${detail.minutes} min","etwa ${detail.minutes} Min.")
+            }
+            "${detail.title}: $duration"
         }
-        return "$risk\n${a.titles.joinToString("; ")}\n"+tr(l,"Current reports, not a forecast. Source: Autobahn GmbH.","Aktuelle Meldungen, keine Prognose. Quelle: Autobahn GmbH.")
+        val extra=if(a.details.size>12)tr(l,"\nMore sections included in total.","\nWeitere Abschnitte sind in der Summe enthalten.") else ""
+        val arrival=java.time.Instant.ofEpochMilli(d.arrival).atZone(java.time.ZoneId.systemDefault())
+            .format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))
+        return "$risk\n$sections$extra\n"+tr(l,"Desired arrival: $arrival. Overlapping reports counted once. Current reports, not a forecast. Source: Autobahn GmbH.",
+            "Gewünschte Ankunft: $arrival. Überlappende Meldungen nur einmal gezählt. Aktuelle Meldungen, keine Prognose. Quelle: Autobahn GmbH.")
     }
+
     @SuppressLint("MissingPermission")
     fun show(c:Context,l:AppLanguage,d:WatchedDrive,text:String) {
         val manager=c.getSystemService(NotificationManager::class.java)
@@ -39,9 +51,15 @@ object TrafficNotifications {
         if(!allowed(c))return
         val intent=Intent(c,MainActivity::class.java).putExtra(OPEN,true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val pending=PendingIntent.getActivity(c,7401,intent,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val recalculate=PendingIntent.getActivity(c,7402,
+            Intent(c,TrafficRecalculateActivity::class.java)
+                .setData(android.net.Uri.parse("drivetime://traffic/${d.id}/${d.revision}"))
+                .putExtra("drive",d.id).putExtra("revision",d.revision),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notification=NotificationCompat.Builder(c,CHANNEL).setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(tr(l,"Possible delay: ${d.destination}","Mögliche Verspätung: ${d.destination}"))
             .setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .addAction(0,tr(l,"Recalculate route","Strecke neu berechnen"),recalculate)
             .setContentIntent(pending).setAutoCancel(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE).build()
         NotificationManagerCompat.from(c).notify(d.id,7401,notification)
     }

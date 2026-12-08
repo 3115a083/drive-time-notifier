@@ -84,7 +84,8 @@ object TrafficGeometry {
 }
 
 data class TrafficIncident(val id:String,val title:String,val points:List<RoadPoint>,val delayMinutes:Int?,val blocked:Boolean,val congestion:Boolean)
-data class TrafficAssessment(val delayMinutes:Int,val uncertain:Boolean,val blocked:Boolean,val titles:List<String>) {
+data class TrafficDetail(val title:String,val minutes:Int?,val blocked:Boolean)
+data class TrafficAssessment(val delayMinutes:Int,val uncertain:Boolean,val blocked:Boolean,val titles:List<String>,val details:List<TrafficDetail> = emptyList()) {
     fun significant(baselineMinutes:Int,bufferMinutes:Int,threshold:Int) = blocked || uncertain || delayMinutes-baselineMinutes-bufferMinutes>=threshold
 }
 object TrafficPolicy {
@@ -116,6 +117,7 @@ object TrafficPolicy {
             if(hit.start>end+100) {total+=group;group=hit.delay} else group=max(group,hit.delay)
             end=max(end,hit.end)
         }
-        return TrafficAssessment(total+group,hits.any {it.uncertain},hits.any {it.blocked},hits.map {it.title}.distinct().take(6))
+        return TrafficAssessment(total+group,hits.any {it.uncertain},hits.any {it.blocked},hits.map {it.title}.distinct(),
+            hits.map {TrafficDetail(it.title,if(it.uncertain||it.blocked)null else it.delay,it.blocked)}.distinct())
     }
 }
