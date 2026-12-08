@@ -72,6 +72,8 @@ class TrafficRecalculateActivity:ComponentActivity() {
         val view=Intent(Intent.ACTION_VIEW,Uri.parse(url))
         try {startActivity(Intent(view).setPackage("com.google.android.apps.maps"))}
         catch(_:ActivityNotFoundException) {
+            // Select a browser, so our own Maps-link share handler cannot intercept the fallback.
+            view.selector=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER)
             try {startActivity(view)}catch(_:ActivityNotFoundException) {
                 Toast.makeText(this,"No maps app or browser / Keine Karten-App oder Browser",Toast.LENGTH_LONG).show()
             }
