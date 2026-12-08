@@ -1,4 +1,9 @@
 <p align="center">
+
+## Development: beta 1.4.1
+
+Optional Autobahn traffic monitoring, a journey alert overview and an additional charging source. [Details and limitations](docs/AUTOBAHN_ALERTS.md). Public 1.4.0 remains current; 1.5 is a later release.
+
   <img src="branding/Applogo.png" alt="Drive Time Notifier" width="180">
 </p>
 

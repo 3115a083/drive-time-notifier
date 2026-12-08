@@ -56,7 +56,11 @@ internal object ChargingStationSelector {
         val merged = osm.toMutableList()
         registry.forEach { registryStation ->
             val index = merged.indexOfFirst {
-                haversineMeters(it.point, registryStation.point) <= 120.0
+                val distance=haversineMeters(it.point, registryStation.point)
+                if(RoutePoiSource.AUTOBAHN in registryStation.sources) {
+                    distance<=30.0 && (clean(it.name)?.equals(clean(registryStation.name),true)==true ||
+                        clean(it.operator)?.equals(clean(registryStation.operator),true)==true)
+                } else distance<=120.0
             }
             if (index >= 0) {
                 val existing = merged[index]

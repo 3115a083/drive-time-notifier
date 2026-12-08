@@ -260,7 +260,7 @@ class OsmEnrichmentClient(
         require(points.size in 1..12000)
         require(radius in 1..10000)
         val path=points.joinToString(",") { "%.5f,%.5f".format(Locale.ROOT,it.latitude,it.longitude) }
-        val query="[out:json][timeout:20];way[highway=motorway][ref](around:$radius,$path);out tags geom;"
+        val query="[out:json][timeout:20];area[\"ISO3166-1\"=\"DE\"][admin_level=2]->.de;way(area.de)[highway=motorway][ref](around:$radius,$path);out tags geom;"
         val result=fetchElements(query,OsmQueryKind.MOTORWAYS,OverpassRequestBudget())
         check(result.available) { "Motorway sections unavailable" }
         result.elements

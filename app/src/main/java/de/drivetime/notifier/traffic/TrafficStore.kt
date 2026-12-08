@@ -55,7 +55,7 @@ class TrafficStore(context:Context) {
     }.flowOn(Dispatchers.IO)
     suspend fun update(transform:(TrafficState)->TrafficState):TrafficState=mutex.withLock {
         var result=TrafficState()
-        data.edit {p->result=transform(TrafficCodec.decode(p[key]));p[key]=TrafficCodec.encode(result)}
+        data.edit {p->result=transform(TrafficCodec.decode(p[key]));p[key]=TrafficCodec.encode(result).also {require(it.length<=24*1024*1024) {"Traffic storage limit reached"}}}
         result
     }
     /** Notification and disable/delete share this lock; stale workers cannot resurrect removed trips. */
@@ -65,8 +65,11 @@ class TrafficStore(context:Context) {
                 val state=TrafficCodec.decode(p[key])
                 val d=state.drives.firstOrNull {it.id==id&&it.revision==revision&&it.enabled}?:return@edit
                 if(!state.enabled || d.departure<=System.currentTimeMillis())return@edit
-                val next=change(d); notify(next)
-                p[key]=TrafficCodec.encode(state.copy(drives=state.drives.map {if(it.id==id)next else it}))
+                val next=change(d)
+                val encoded=TrafficCodec.encode(state.copy(drives=state.drives.map {if(it.id==id)next else it}))
+                require(encoded.length<=24*1024*1024)
+                notify(next)
+                p[key]=encoded
             }
         }
     }

@@ -1,0 +1,34 @@
+# Autobahn traffic monitoring, beta 1.4.1
+
+Public 1.5 is a later release. This branch is a debug beta; 1.4.0 remains public.
+
+## Bedienung
+
+Unter Einstellungen → Autobahn-Stauprüfung einschalten. Standardmäßig aus. Neue Routenberechnungen speichern die Fahrt unabhängig von der optionalen Suchhistorie. Standard: einmal 60 Minuten vor der geplanten Abfahrt prüfen. Vorlauf 1–1440 Minuten, Warnschwelle 1–180 Minuten, Vorgabe 10 Minuten über vorhandenen Verkehr und Ankunftspuffer hinaus.
+
+Die Glocke neben der Suchhistorie erscheint bei aktivierter Funktion. Sie zeigt die gespeicherten Fahrten, Abfahrt, Prüfzeit, erkannte Autobahnen und Prüfstatus. Jeder Schalter stoppt Abfrage und Benachrichtigung dieser Fahrt. Löschen entfernt deren Route und storniert die Arbeit; ein anonymer Fahrt-Schlüssel verhindert ein Wiederanlegen durch verspätete Ergebnisse. Kalender und Suchhistorie bleiben unabhängig. Globales Ausschalten stoppt alle Prüfungen. Alte Suchergebnisse werden nicht automatisch nachträglich überwacht.
+
+Benachrichtigungen müssen in Android erlaubt sein. Nach einer bereits verstrichenen Prüfzeit wird bei noch zukünftiger Abfahrt baldmöglichst geprüft. Nach Abfahrt keine verspätete Warnung mehr. Die Planung verwendet persistente einmalige WorkManager-Aufgaben mit Netzwerkbedingung. Android kann Aufgaben wegen Energiesparen oder fehlendem Internet verzögern. Keine minutengenaue Garantie, kein Dauerbetrieb, kein Hintergrund-GPS und keine neue Standortberechtigung.
+
+## Daten und Aussagekraft
+
+- Routengeometrie wird an die konfigurierten Overpass-Endpunkte geschickt, um Autobahnnummern und gerichtete OSM-Abschnitte zu erkennen. Keine Kalendertexte, Konten oder Titel.
+- Danach werden nur die betroffenen Autobahnnummern bei `https://verkehr.autobahn.de/o/autobahn/{road}/services/warning` abgefragt.
+- Ortsverlauf, Fahrtrichtung und Überlappung entscheiden über Relevanz. Ein Straßenname allein reicht nicht. Entgegenkommende Fahrtrichtungen und bloße Kreuzungen werden ausgeschlossen.
+- `delayTimeValue` wird als Minuten verarbeitet, entsprechend der zugleich gelieferten Beschreibung. Nur weitgehend vollständig befahrene Störungsabschnitte ergeben eine Minutenangabe. Überlappende Berichte werden nicht aufsummiert.
+- Bereits eingeplante Verkehrszeit und Puffer werden abgezogen. Sperrungen und Staus ohne belastbare Dauer ergeben eine ausdrücklich unbezifferte Risikowarnung.
+- Das sind aktuelle Meldungen, keine Vorhersage für eine Stunde später und keine neue Gesamt-Routenberechnung. Keine Meldung garantiert keine freie Strecke. Ohne nutzbare Geometrie keine behauptete Streckenzuordnung. Bei Netzwerkfehlern Status „Prüfung fehlgeschlagen“, begrenzte Wiederholungen statt „freie Fahrt“.
+- Speicherung lokal im nicht gesicherten App-Speicher (Android-Backup bleibt aus), maximal 100 Überwachungen; beim Hinzufügen werden seit mehr als einem Tag beendete Fahrten entfernt. HTTP-Timeouts, Antwortgrößen- und Geometrielimits begrenzen Ressourcen. Keine API-Schlüssel erforderlich.
+- Betreiber-/Datenquellenangabe Autobahn GmbH; der Feed kann zusätzliche Herkunftsangaben wie INRIX enthalten. Öffentliche technische Erreichbarkeit ist keine eigene Zusicherung einer pauschalen offenen Datenlizenz. Für eine öffentliche 1.5 die Betreiberbedingungen dokumentieren.
+
+## Ladepunkte
+
+Separat unter den Ladepunkteinstellungen zuschaltbar. Autobahn-Ladepunkte im vorhandenen Zielradius ergänzen OSM und optional Bundesnetzagentur. Die Autobahnnummern werden über Overpass im Zielumfeld ermittelt; nur diese APIs werden abgefragt. Stecker-/Betreiberfilter und bisherige Auswahl bleiben erhalten. Quelle wird angezeigt und im Kalendertext genannt. Keine Live-Belegung; unklare Leistungswerte wie „200+kW“ werden nicht als exakte Maximalleistung behandelt. Gegenüberliegende Rastanlagen können Umwege erfordern. Ausfall der Zusatzquelle darf OSM-Ergebnisse nicht löschen.
+
+## Nächste Fahrt
+
+Leere Photon-Ergebnisse beendeten bisher den Fallback vor weiteren konfigurierten Servern. Jetzt werden diese versucht. Mehrzeilige Kalenderadressen werden für die Suche normalisiert, nicht im Kalender verändert. Die Fehlerbenachrichtigung unterscheidet Startadressauflösung, Zieladressauflösung und Routendienste sowie sichere Fehlerkategorien. Private Serverantworten und Zugangsdaten erscheinen nicht in Meldungen. Die konkrete Ursache eines früheren Nutzerfehlers ist ohne dessen Diagnose nicht bewiesen.
+
+## English summary
+
+Optional motorway monitoring defaults off. New future routes are saved locally, matched to directed motorway sections and checked once by Android, normally 60 minutes before departure. The bell manages per-trip enable/delete actions. Warnings describe possible delays from current reports, not a forecast or guaranteed clear-road assessment. Android may defer background checks. Optional Autobahn charging locations supplement existing destination searches. Version 1.4.1 is beta only; public 1.5 requires separate completion and release.

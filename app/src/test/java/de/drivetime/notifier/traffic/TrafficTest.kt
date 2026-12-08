@@ -48,6 +48,21 @@ class TrafficTest {
         root.getJSONArray("warning").getJSONObject(0).put("future",true)
         assertTrue(AutobahnClient.parseWarnings(root,1).isEmpty())
     }
+    @Test fun chargerSourceAndPowerRemainHonest() {
+        val root=JSONObject("""{"electric_charging_station":[{"title":"A3 Test","coordinate":{"lat":"50.0","long":"8.0"},"description":["CCS","200+kW"]}]}""")
+        val p=AutobahnClient.parseChargers(root).single()
+        assertNull(p.maxPowerKw)
+        assertTrue(de.drivetime.notifier.routing.RoutePoiSource.AUTOBAHN in p.sources)
+        assertTrue(de.drivetime.notifier.data.ChargingConnectorPreference.CCS in p.connectorTypes)
+        root.getJSONArray("electric_charging_station").getJSONObject(0).put("isBlocked","true")
+        assertTrue(AutobahnClient.parseChargers(root).isEmpty())
+    }
+    @Test fun disconnectedSectionsDoNotCreateImaginaryRoad() {
+        val sections=listOf(MotorwaySection("A3",listOf(route[0],RoadPoint(50.001,8.0))),
+            MotorwaySection("A3",listOf(RoadPoint(50.019,8.0),route[2])))
+        val middle=listOf(RoadPoint(50.008,8.0),RoadPoint(50.012,8.0))
+        assertEquals(0,TrafficPolicy.assess(route,listOf(jam(middle)),sections).delayMinutes)
+    }
     @Test fun roadNumbersAreNotArbitraryPaths() {
         assertEquals(listOf("A3","A45"),TrafficGeometry.roadRefs("A 3;A45;../A1;B8;A3"))
     }

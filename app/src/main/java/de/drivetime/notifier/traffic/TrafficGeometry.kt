@@ -17,7 +17,7 @@ class RouteIndex(points: List<RoadPoint>, private val breaks:Set<Int> = emptySet
     private data class Segment(val a: RoadPoint, val b: RoadPoint, val start: Double, val length: Double)
     private val cells = mutableMapOf<Pair<Int,Int>, MutableList<Segment>>()
     init {
-        require(points.size in 2..20000)
+        require(points.size in 2..40000)
         var start = 0.0
         for ((segmentIndex,pair) in points.zipWithNext().withIndex()) {
             if(segmentIndex in breaks)continue
@@ -71,7 +71,8 @@ object TrafficGeometry {
             for(way in ways) {
                 val refs=roadRefs(way.optJSONObject("tags")?.optString("ref").orEmpty())
                 if(refs.isEmpty())continue
-                val ps=points(way.optJSONArray("geometry"))
+                val raw=points(way.optJSONArray("geometry"))
+                val ps=if(way.optJSONObject("tags")?.optString("oneway")=="-1")raw.reversed() else raw
                 for((a,b) in ps.zipWithNext()) {
                     val middle=RoadPoint((a.lat+b.lat)/2,(a.lon+b.lon)/2)
                     // Directed way geometry rejects the opposite motorway carriageway.

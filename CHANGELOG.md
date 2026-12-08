@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.1 beta (2026-12-08)
+
+- Optional Autobahn traffic monitoring, default check 60 minutes before departure, with per-trip switches and deletion in the bell overview.
+- Directed motorway matching, buffer-aware risk warnings, bounded background work and explicit missing-data states.
+- Optional Autobahn charging locations supplement destination searches without live-occupancy claims.
+- Geocoder fallback continues after empty responses; next-drive failure notifications identify the failing stage.
+- Public 1.4.0 remains current. Public 1.5 is planned after beta acceptance.
+
+
 ## 1.4.0
 
 Public release of the complete tested development line, including the planner map fix.
