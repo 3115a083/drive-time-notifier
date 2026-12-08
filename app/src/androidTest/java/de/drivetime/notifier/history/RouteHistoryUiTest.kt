@@ -86,8 +86,14 @@ class RouteHistoryUiTest {
             val apply=find(By.text("Eintragsgrenze übernehmen"))
             assertTrue("Limit action must be enabled after changing the number",apply.isEnabled)
             apply.click()
+            // UiAutomator injects the tap before Compose has necessarily handled it.
+            // Drain UI work first, then observe disk state off the instrumentation thread.
+            // A loaded software emulator can take longer than the old 10-second budget.
+            device.waitForIdle()
             try {
-                withTimeout(10_000){store.flow.first {it.limit==2}}
+                withContext(Dispatchers.IO) {
+                    withTimeout(30_000) { store.flow.first { it.limit == 2 } }
+                }
             } catch(error:TimeoutCancellationException) {
                 val state=store.flow.first()
                 throw AssertionError("Limit was not saved: limit=${state.limit}, error=${state.error}, actionEnabled=${apply.isEnabled}",error)
