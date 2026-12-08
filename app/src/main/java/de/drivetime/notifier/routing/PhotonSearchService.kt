@@ -29,7 +29,11 @@ class PhotonSearchService(
     private val fallbackLookup: (suspend (String)->AddressSuggestion?)? = null
 ) {
     companion object {
-        private val chosen=android.util.LruCache<Pair<List<String>,String>,AddressSuggestion>(64)
+        private val chosen=java.util.Collections.synchronizedMap(
+            object:LinkedHashMap<Pair<List<String>,String>,AddressSuggestion>(64,0.75f,true) {
+                override fun removeEldestEntry(eldest:MutableMap.MutableEntry<Pair<List<String>,String>,AddressSuggestion>?)=size>64
+            }
+        )
         fun rememberChoice(endpoints:List<String>,value:AddressSuggestion) {
             if(value.latitude?.let {it in -90.0..90.0}==true && value.longitude?.let {it in -180.0..180.0}==true) chosen.put(endpoints.distinct() to normalizedRoutingAddress(value.label),value)
         }
