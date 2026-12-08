@@ -54,10 +54,12 @@ object TrafficNotifications {
         val recalculate=PendingIntent.getActivity(c,7402,
             Intent(c,TrafficRecalculateActivity::class.java)
                 .setData(android.net.Uri.parse("drivetime://traffic/${d.id}/${d.revision}"))
-                .putExtra("drive",d.id).putExtra("revision",d.revision),
+                .putExtra("drive",d.id).putExtra("revision",d.revision).apply {
+                    if(d.id==TEST_DRIVE) { putExtra("test_origin",d.origin);putExtra("test_destination",d.destination);putExtra("test_arrival",d.arrival) }
+                },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notification=NotificationCompat.Builder(c,CHANNEL).setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(tr(l,"Possible delay: ${d.destination}","Mögliche Verspätung: ${d.destination}"))
+            .setContentTitle(if(d.id==TEST_DRIVE) tr(l,"TEST: motorway warning","TEST: Autobahnwarnung") else tr(l,"Possible delay: ${d.destination}","Mögliche Verspätung: ${d.destination}"))
             .setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .addAction(0,tr(l,"Recalculate route","Strecke neu berechnen"),recalculate)
             .setContentIntent(pending).setAutoCancel(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE).build()

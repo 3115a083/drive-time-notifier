@@ -25,6 +25,12 @@ class TrafficTest {
         val result=TrafficPolicy.assess(route,listOf(jam(a,"first",12),jam(b,"second",18)))
         assertEquals(30,result.delayMinutes);assertEquals(2,result.details.size)
     }
+    @Test fun testerUsesObservedDelayAndDoesNotInventEmptyReports() {
+        assertNull(testAssessment(emptyList()))
+        val match=testAssessment(listOf(jam(delay=17)))!!
+        assertEquals(17,match.second.delayMinutes)
+        assertEquals(route,match.first.points)
+    }
     @Test fun matchingDirectionAndSections() {
         assertEquals(20,TrafficPolicy.assess(route,listOf(jam())).delayMinutes)
         assertEquals(0,TrafficPolicy.assess(route,listOf(jam(route.reversed()))).delayMinutes)

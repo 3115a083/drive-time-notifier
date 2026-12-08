@@ -688,7 +688,7 @@ class MainActivity : ComponentActivity() {
         }.onFailure {
             if (it is kotlinx.coroutines.CancellationException) throw it
             if (generation != calculationGeneration) return@onFailure
-            error = it.message ?: tr(settings.language, "Route calculation failed.", "Routenberechnung fehlgeschlagen.")
+            error = (it as? RouteFailure)?.description(settings.language) ?: it.message ?: tr(settings.language, "Route calculation failed.", "Routenberechnung fehlgeschlagen.")
             loading = false
         }
                 val calculation = result.getOrNull() ?: return@launch
@@ -2461,6 +2461,7 @@ class MainActivity : ComponentActivity() {
                     title = tr(settings.language, "Network debug", "Netzwerk-Debug"),
                     icon = Icons.Outlined.BugReport
                 ) {
+                    TrafficTester(settings.language)
                     Text(
                         tr(
                             settings.language,

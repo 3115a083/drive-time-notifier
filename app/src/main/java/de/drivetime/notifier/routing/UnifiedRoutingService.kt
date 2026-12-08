@@ -45,7 +45,7 @@ class UnifiedRoutingService(
 
 
     override suspend fun route(request: RouteRequest): RouteEstimate = withContext(Dispatchers.IO) {
-        val geocoder = PhotonSearchService(settings.photonBaseUrl, context.packageName, settings.photonEndpoints)
+        val geocoder = PhotonSearchService(settings.photonBaseUrl, context.packageName, settings.photonEndpoints, fallbackLookup = { PlatformAddressLookup.find(context.applicationContext,it) })
         val origin = geocoder.geocode(request.origin)
         val destination = geocoder.geocode(request.destination)
         routeResolved(

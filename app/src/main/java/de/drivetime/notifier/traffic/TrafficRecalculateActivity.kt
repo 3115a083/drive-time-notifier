@@ -25,9 +25,10 @@ class TrafficRecalculateActivity:ComponentActivity() {
         lifecycleScope.launch {
             try {
                 val state=TrafficStore(this@TrafficRecalculateActivity).flow.first()
-                val drive=state.drives.firstOrNull {it.id==intent.getStringExtra("drive")&&it.revision==intent.getStringExtra("revision")}
+                val preview=intent.getStringExtra("drive")==TEST_DRIVE
+                val drive=if(preview) WatchedDrive(TEST_DRIVE,origin=intent.getStringExtra("test_origin").orEmpty(),destination=intent.getStringExtra("test_destination").orEmpty(),arrival=intent.getLongExtra("test_arrival",0),departure=0,bufferMinutes=0,baselineMinutes=0,polyline="") else state.drives.firstOrNull {it.id==intent.getStringExtra("drive")&&it.revision==intent.getStringExtra("revision")}
                 val settings=SettingsStore(this@TrafficRecalculateActivity).flow.first()
-                if(drive==null||!state.enabled||!drive.enabled||drive.arrival<=System.currentTimeMillis()) {
+                if(drive==null||(!preview&&!state.enabled)||!drive.enabled||drive.arrival<=System.currentTimeMillis()) {
                     Toast.makeText(this@TrafficRecalculateActivity,tr(settings.language,"This journey is no longer active.","Diese Fahrt ist nicht mehr aktiv."),Toast.LENGTH_LONG).show()
                     finish();return@launch
                 }

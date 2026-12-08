@@ -37,7 +37,7 @@ private class FallbackRoutingService(
     private var activeService: UnifiedRoutingService? = null
 
     override suspend fun route(request: RouteRequest): RouteEstimate {
-        val geocoder = PhotonSearchService(settings.photonBaseUrl, context.packageName, settings.photonEndpoints)
+        val geocoder = PhotonSearchService(settings.photonBaseUrl, context.packageName, settings.photonEndpoints, fallbackLookup = { PlatformAddressLookup.find(context.applicationContext,it) })
         val origin = try { geocoder.geocode(request.origin) }
             catch(e:kotlinx.coroutines.CancellationException){throw e}
             catch(e:Exception){throw RouteFailure("origin", e)}
