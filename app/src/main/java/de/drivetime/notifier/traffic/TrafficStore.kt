@@ -3,6 +3,7 @@ package de.drivetime.notifier.traffic
 import android.content.Context
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.datastore.preferences.core.*
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
@@ -53,13 +54,13 @@ class TrafficStore(context:Context) {
         if(e is kotlinx.coroutines.CancellationException)throw e
         emit(TrafficState(ready=true,error=true))
     }.flowOn(Dispatchers.IO)
-    suspend fun update(transform:(TrafficState)->TrafficState):TrafficState=mutex.withLock {
+    suspend fun update(transform:(TrafficState)->TrafficState):TrafficState=withContext(Dispatchers.IO) { mutex.withLock {
         var result=TrafficState()
         data.edit {p->result=transform(TrafficCodec.decode(p[key]));p[key]=TrafficCodec.encode(result).also {require(it.length<=24*1024*1024) {"Traffic storage limit reached"}}}
         result
-    }
+    } }
     /** Notification and disable/delete share this lock; stale workers cannot resurrect removed trips. */
-    suspend fun complete(id:String,revision:String,change:(WatchedDrive)->WatchedDrive,notify:(WatchedDrive)->Unit={}) {
+    suspend fun complete(id:String,revision:String,change:(WatchedDrive)->WatchedDrive,notify:(WatchedDrive)->Unit={}) = withContext(Dispatchers.IO) {
         mutex.withLock {
             data.edit {p->
                 val state=TrafficCodec.decode(p[key])

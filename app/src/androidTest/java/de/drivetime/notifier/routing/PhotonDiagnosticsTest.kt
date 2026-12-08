@@ -11,6 +11,19 @@ import java.net.SocketTimeoutException
 
 @RunWith(AndroidJUnit4::class)
 class PhotonDiagnosticsTest {
+    @Test fun geocodingUsesNextConfiguredEndpointAfterEmptyResponse() = runBlocking {
+        val hosts=mutableListOf<String>()
+        val client=OkHttpClient.Builder().addInterceptor { chain ->
+            val host=chain.request().url.host;hosts+=host
+            val body=if(host=="empty.example") """{"features":[]}""" else
+                """{"features":[{"geometry":{"coordinates":[8.5,50.1]},"properties":{"name":"Test address"}}]}"""
+            okhttp3.Response.Builder().request(chain.request()).protocol(okhttp3.Protocol.HTTP_1_1)
+                .code(200).message("OK").body(okhttp3.ResponseBody.create(null,body)).build()
+        }.build()
+        val result=PhotonSearchService("https://empty.example","test",listOf("https://ok.example"),client).geocode("Test\naddress")
+        assertEquals(50.1,result.latitude!!,0.0)
+        assertEquals(listOf("empty.example","ok.example"),hosts)
+    }
     @Test fun actualLookupTimeoutAppearsInExportWithoutQueryOrExceptionSecrets() = runBlocking {
         RequestDebugLog.clear()
         val client = OkHttpClient.Builder().addInterceptor {

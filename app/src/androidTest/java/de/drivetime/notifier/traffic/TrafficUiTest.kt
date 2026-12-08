@@ -24,6 +24,10 @@ class TrafficUiTest {
             compose.waitUntil(10000) {compose.onAllNodesWithContentDescription("Fahrten mit Stauprüfung").fetchSemanticsNodes().isNotEmpty()}
             compose.onNodeWithContentDescription("Fahrten mit Stauprüfung").performClick()
             compose.onNodeWithText("Start → Ziel").assertIsDisplayed()
+            val device=androidx.test.uiautomator.UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+            val screenshot=java.io.File(context.getExternalFilesDir(null),"traffic-overview.png")
+            assertTrue(device.takeScreenshot(screenshot))
+            device.executeShellCommand("cp ${screenshot.absolutePath} /data/local/tmp/traffic-overview.png")
             compose.onNode(isToggleable()).performClick()
             compose.waitUntil(10000) {runBlocking {!store.flow.first().drives.single().enabled}}
             compose.onNodeWithContentDescription("Fahrt löschen").performClick()

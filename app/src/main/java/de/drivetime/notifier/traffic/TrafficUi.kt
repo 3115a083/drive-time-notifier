@@ -40,6 +40,7 @@ fun TrafficPreferences(language:AppLanguage) {
     val scope=rememberCoroutineScope()
     var failure by remember {mutableStateOf(false)}
     var permissionTick by remember {mutableIntStateOf(0)}
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {permissionTick++}
     val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {permissionTick++}
     fun save(enabled:Boolean?=null,lead:Int?=null,threshold:Int?=null) {
         scope.launch {
