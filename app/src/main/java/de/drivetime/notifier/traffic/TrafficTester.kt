@@ -23,7 +23,7 @@ internal fun testAssessment(incidents:List<TrafficIncident>):Pair<TrafficInciden
 }
 
 @Composable
-fun TrafficTester(language:AppLanguage) {
+internal fun TrafficTester(language:AppLanguage, warnings:suspend (String)->List<TrafficIncident> = { road -> AutobahnClient().warnings(road) }) {
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
@@ -37,11 +37,10 @@ fun TrafficTester(language:AppLanguage) {
                 val now=System.currentTimeMillis()
                 val trip=WatchedDrive(TEST_DRIVE,origin="",destination="",departure=now+3600000,arrival=now+7200000,
                     baselineMinutes=0,bufferMinutes=0,polyline="")
-                val api=AutobahnClient()
                 var answered=0
                 val match=withTimeoutOrNull(45000) {
                     for(road in listOf("A3","A1","A7")) {
-                        val reports=try { api.warnings(road) } catch(e:CancellationException){throw e}
+                        val reports=try { warnings(road) } catch(e:CancellationException){throw e}
                             catch(_:Exception){continue}
                         answered++
                         val found=withContext(Dispatchers.Default){testAssessment(reports)}

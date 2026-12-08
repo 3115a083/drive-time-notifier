@@ -13,8 +13,11 @@ internal object PlatformAddressLookup {
     private val pool = ThreadPoolExecutor(0, 2, 30, TimeUnit.SECONDS, SynchronousQueue<Runnable>())
     @Suppress("DEPRECATION")
     suspend fun find(context:Context, address:String):AddressSuggestion? {
-        if (!Geocoder.isPresent()) return null
-        return withTimeoutOrNull(6000) {
+        val started=android.os.SystemClock.elapsedRealtime()
+        fun log(outcome:String) = de.drivetime.notifier.debug.RequestDebugLog.add(
+            "Android geocoder","address lookup",android.os.SystemClock.elapsedRealtime()-started,outcome,"Fallback after Photon; limit 6000ms")
+        if (!Geocoder.isPresent()) {log("unavailable");return null}
+        val result=withTimeoutOrNull(6000) {
             suspendCancellableCoroutine<AddressSuggestion?> { continuation ->
                 val job = try { pool.submit {
                     val point = try {
@@ -27,5 +30,7 @@ internal object PlatformAddressLookup {
                 continuation.invokeOnCancellation { job.cancel(true) }
             }
         }
+        log(if(result!=null) "success" else "no usable result")
+        return result
     }
 }

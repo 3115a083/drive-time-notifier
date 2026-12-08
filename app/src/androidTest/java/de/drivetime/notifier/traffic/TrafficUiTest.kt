@@ -13,6 +13,28 @@ import org.junit.Assert.*
 
 class TrafficUiTest {
     @get:Rule val compose=createComposeRule()
+    @Test fun testerPostsMarkedAndroidNotificationWithoutAddingWatchedTrip() {
+        val instrumentation=InstrumentationRegistry.getInstrumentation()
+        val c=instrumentation.targetContext
+        if(android.os.Build.VERSION.SDK_INT>=33)
+            instrumentation.uiAutomation.grantRuntimePermission(c.packageName,android.Manifest.permission.POST_NOTIFICATIONS)
+        val store=TrafficStore(c)
+        val before=runBlocking {store.flow.first()}
+        val manager=c.getSystemService(android.app.NotificationManager::class.java)
+        TrafficNotifications.cancel(c,TEST_DRIVE)
+        try {
+            compose.setContent { MaterialTheme {TrafficTester(AppLanguage.GERMAN) {
+                listOf(TrafficIncident("fixture","A3 Testabschnitt",listOf(RoadPoint(50.0,8.0),RoadPoint(50.01,8.0)),18,false,true))
+            }}}
+            compose.onNodeWithText("Stau-Tester").performClick()
+            compose.waitUntil(10000) {manager.activeNotifications.any {it.tag==TEST_DRIVE}}
+            val n=manager.activeNotifications.first {it.tag==TEST_DRIVE}.notification
+            assertEquals("TEST: Autobahnwarnung",n.extras.getCharSequence(android.app.Notification.EXTRA_TITLE).toString())
+            assertTrue(n.extras.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT).toString().contains("A3 Testabschnitt: etwa 18 Min."))
+            assertTrue(n.actions.any {it.title=="Strecke neu berechnen"})
+            assertEquals(before,runBlocking {store.flow.first()})
+        } finally {TrafficNotifications.cancel(c,TEST_DRIVE)}
+    }
     @Test fun bellShowsSavedJourneyAndDeleteRemovesIt() {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val store=TrafficStore(context)
