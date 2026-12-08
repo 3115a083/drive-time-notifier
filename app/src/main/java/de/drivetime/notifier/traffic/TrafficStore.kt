@@ -1,0 +1,74 @@
+package de.drivetime.notifier.traffic
+
+import android.content.Context
+import androidx.datastore.preferences.preferencesDataStore
+import androidx.datastore.preferences.core.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+private val Context.trafficDataStore by preferencesDataStore("motorway_alerts_v1")
+data class WatchedDrive(val id:String,val revision:String=UUID.randomUUID().toString(),val origin:String,val destination:String,
+    val departure:Long,val arrival:Long,val baselineMinutes:Int,val bufferMinutes:Int,val polyline:String,
+    val enabled:Boolean=true,val sections:List<MotorwaySection> = emptyList(),val prepared:Boolean=false,
+    val checkedAt:Long=0,val status:String="queued",val detail:String="",val notified:Boolean=false)
+data class TrafficState(val enabled:Boolean=false,val leadMinutes:Int=60,val thresholdMinutes:Int=10,
+    val drives:List<WatchedDrive> = emptyList(),val deleted:Set<String> = emptySet(),val ready:Boolean=false,val error:Boolean=false)
+
+object TrafficCodec {
+    fun encode(s:TrafficState):String=JSONObject().put("version",1).put("enabled",s.enabled).put("lead",s.leadMinutes)
+        .put("threshold",s.thresholdMinutes).put("deleted",JSONArray(s.deleted.toList())).put("drives",JSONArray(s.drives.map {d->
+            JSONObject().put("id",d.id).put("revision",d.revision).put("origin",d.origin).put("destination",d.destination)
+                .put("departure",d.departure).put("arrival",d.arrival).put("baseline",d.baselineMinutes).put("buffer",d.bufferMinutes)
+                .put("polyline",d.polyline).put("enabled",d.enabled).put("prepared",d.prepared).put("checked",d.checkedAt)
+                .put("status",d.status).put("detail",d.detail).put("notified",d.notified)
+                .put("sections",JSONArray(d.sections.map {section->JSONObject().put("road",section.road)
+                    .put("points",JSONArray(section.points.map {p->JSONObject().put("lat",p.lat).put("lon",p.lon)}))}))
+        })).toString()
+    fun decode(raw:String?):TrafficState {
+        if(raw==null)return TrafficState(ready=true)
+        require(raw.length<=24*1024*1024)
+        val o=JSONObject(raw);require(o.getInt("version")==1)
+        val a=o.getJSONArray("drives");require(a.length()<=100)
+        val drives=(0 until a.length()).map {i->val d=a.getJSONObject(i);val sections=d.getJSONArray("sections")
+            require(sections.length()<=20000)
+            WatchedDrive(d.getString("id"),d.getString("revision"),d.getString("origin"),d.getString("destination"),
+                d.getLong("departure"),d.getLong("arrival"),d.getInt("baseline"),d.getInt("buffer"),d.getString("polyline"),
+                d.getBoolean("enabled"),(0 until sections.length()).map {j->val s=sections.getJSONObject(j)
+                    MotorwaySection(s.getString("road"),TrafficGeometry.points(s.getJSONArray("points")))},
+                d.getBoolean("prepared"),d.getLong("checked"),d.getString("status"),d.getString("detail"),d.getBoolean("notified"))
+        }
+        val deleted=o.optJSONArray("deleted")?:JSONArray()
+        return TrafficState(o.getBoolean("enabled"),o.getInt("lead").coerceIn(1,1440),o.getInt("threshold").coerceIn(1,180),
+            drives,(0 until deleted.length()).map {deleted.getString(it)}.toSet(),ready=true)
+    }
+}
+class TrafficStore(context:Context) {
+    private val data=context.applicationContext.trafficDataStore
+    val flow=data.data.map {TrafficCodec.decode(it[key])}.catch {e->
+        if(e is kotlinx.coroutines.CancellationException)throw e
+        emit(TrafficState(ready=true,error=true))
+    }.flowOn(Dispatchers.IO)
+    suspend fun update(transform:(TrafficState)->TrafficState):TrafficState=mutex.withLock {
+        var result=TrafficState()
+        data.edit {p->result=transform(TrafficCodec.decode(p[key]));p[key]=TrafficCodec.encode(result)}
+        result
+    }
+    /** Notification and disable/delete share this lock; stale workers cannot resurrect removed trips. */
+    suspend fun complete(id:String,revision:String,change:(WatchedDrive)->WatchedDrive,notify:(WatchedDrive)->Unit={}) {
+        mutex.withLock {
+            data.edit {p->
+                val state=TrafficCodec.decode(p[key])
+                val d=state.drives.firstOrNull {it.id==id&&it.revision==revision&&it.enabled}?:return@edit
+                if(!state.enabled || d.departure<=System.currentTimeMillis())return@edit
+                val next=change(d); notify(next)
+                p[key]=TrafficCodec.encode(state.copy(drives=state.drives.map {if(it.id==id)next else it}))
+            }
+        }
+    }
+    companion object {private val key=stringPreferencesKey("state");private val mutex=Mutex()}
+}

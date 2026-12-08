@@ -1,5 +1,6 @@
 package de.drivetime.notifier
 
+import de.drivetime.notifier.traffic.*
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -217,6 +218,7 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     actions = {
+                        TrafficBell(settings.language, initialIntent.getBooleanExtra(TrafficNotifications.OPEN, false))
                         IconButton(onClick = { showHistory = true }) {
                             Icon(Icons.Outlined.History, contentDescription = tr(settings.language, "Search history", "Suchhistorie"))
                         }
@@ -474,6 +476,7 @@ class MainActivity : ComponentActivity() {
             val request = activeRequest
             if (request != null) {
                 val id = activeHistoryEntry?.id ?: java.util.UUID.randomUUID().toString()
+                TrafficScheduler.record(context, request, route, plan)
                 activeHistoryEntry = historyStore.recordSafely(context) {
                     RouteHistoryEntry.create(id, calculationRevision, HistoryTrigger.MANUAL, request, route, plan, walkingDurationSeconds)
                 }
@@ -514,7 +517,7 @@ class MainActivity : ComponentActivity() {
                 if (settings.chargingUseBNetzA) registryLoad = PoiLoadStatus(PoiLoadPhase.FAILED, detail = it.message.orEmpty())
                 return
             }
-            val unavailable=result.chargingUnavailable ?: result.unavailable
+            val unavailable=(result.chargingUnavailable ?: result.unavailable) || result.autobahnUnavailable
             val chargingPois = result.pois.filter { it.kind == RoutePoi.Kind.CHARGING_STATION }
             pois = pois.filterNot { it.kind == RoutePoi.Kind.CHARGING_STATION } + chargingPois
             chargingLoad = PoiLoadStatus(
@@ -522,8 +525,8 @@ class MainActivity : ComponentActivity() {
                 count = chargingPois.size,
                 detail = if (unavailable) tr(
                     settings.language,
-                    "OpenStreetMap is unavailable or only partial.",
-                    "OpenStreetMap ist nicht erreichbar oder nur teilweise verfügbar."
+                    "One of the selected charging sources is unavailable or only partial.",
+                    "Eine der gewählten Ladepunktquellen ist nicht erreichbar oder nur teilweise verfügbar."
                 ) else ""
             )
             if (settings.chargingUseBNetzA) {
@@ -602,8 +605,8 @@ class MainActivity : ComponentActivity() {
                 count = parkingPois.size,
                 detail = if (unavailable) tr(
                     settings.language,
-                    "OpenStreetMap is unavailable or only partial.",
-                    "OpenStreetMap ist nicht erreichbar oder nur teilweise verfügbar."
+                    "One of the selected charging sources is unavailable or only partial.",
+                    "Eine der gewählten Ladepunktquellen ist nicht erreichbar oder nur teilweise verfügbar."
                 ) else ""
             )
         }
@@ -1502,6 +1505,7 @@ class MainActivity : ComponentActivity() {
             add(
                 tr(language, "Source", "Quelle") to poi.sources.joinToString(", ") {
                     when (it) {
+                        RoutePoiSource.AUTOBAHN -> "Autobahn GmbH"
                         RoutePoiSource.OSM -> "OpenStreetMap / Overpass"
                         RoutePoiSource.BUNDESNETZAGENTUR -> tr(language, "Federal Network Agency", "Bundesnetzagentur")
                     }
@@ -2220,6 +2224,10 @@ class MainActivity : ComponentActivity() {
                                 tr(settings.language, "Show other providers as well", "Andere Anbieter ebenfalls anzeigen"),
                                 settings.chargingShowOtherOperators
                             ) { onChange(settings.copy(chargingShowOtherOperators = it)) }
+                            SettingSwitch(tr(settings.language,"Add Autobahn GmbH charging stations","Ladepunkte der Autobahn GmbH ergänzen"),settings.chargingUseAutobahn) {
+                                onChange(settings.copy(chargingUseAutobahn=it))
+                            }
+                            Text(tr(settings.language,"Optional additional motorway locations near the destination. No live occupancy. Motorway access can require a detour.","Optionale zusätzliche Autobahnstandorte im Zielradius. Keine Live-Belegung. Die Zufahrt kann einen Umweg erfordern."),style=MaterialTheme.typography.bodySmall)
                             SettingSwitch(
                                 tr(settings.language, "Enrich with Bundesnetzagentur registry data", "Mit Bundesnetzagentur-Daten abgleichen"),
                                 settings.chargingUseBNetzA
@@ -2303,6 +2311,9 @@ class MainActivity : ComponentActivity() {
             }
             SettingsCard(title=tr(settings.language,"Address and map data services","Adress- und Kartendienste"),icon=Icons.Outlined.Map) {
                 MapServiceLists(settings,onChange)
+            }
+            SettingsCard(title=tr(settings.language,"Motorway traffic alerts","Autobahn-Stauprüfung"),icon=Icons.Outlined.Notifications) {
+                TrafficPreferences(settings.language)
             }
             Box(Modifier.fillMaxWidth().bringIntoViewRequester(historyRequester)) {
                 SettingsCard(title=tr(settings.language,"Search history","Suchhistorie"),icon=Icons.Outlined.History) {

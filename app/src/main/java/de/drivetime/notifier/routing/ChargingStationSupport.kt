@@ -18,7 +18,8 @@ data class ChargingSearchOptions(
     val speedPreference: ChargingSpeedPreference,
     val preferredOperator: String,
     val showOtherOperators: Boolean,
-    val useBNetzA: Boolean
+    val useBNetzA: Boolean,
+    val useAutobahn: Boolean = false
 ) {
     companion object {
         fun from(settings: AppSettings): ChargingSearchOptions? {
@@ -39,6 +40,7 @@ data class ChargingSearchOptions(
                 speedPreference = settings.chargingSpeedPreference,
                 preferredOperator = settings.chargingPreferredOperator.trim(),
                 showOtherOperators = settings.chargingShowOtherOperators,
+                useAutobahn = settings.chargingUseAutobahn,
                 useBNetzA = settings.chargingUseBNetzA
             )
         }

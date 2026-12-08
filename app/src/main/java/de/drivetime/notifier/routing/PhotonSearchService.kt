@@ -30,7 +30,7 @@ class PhotonSearchService(
     internal suspend fun testEndpoint() { searchEndpoint(baseUrl,"Berlin","en",null,1) }
 
     suspend fun suggest(query: String, language: String): List<AddressSuggestion> = withContext(Dispatchers.IO) {
-        val clean = query.trim()
+        val clean = normalizedRoutingAddress(query)
         if (clean.length < 3) return@withContext emptyList()
 
         val country = Locale.getDefault().country.trim().uppercase()
@@ -42,7 +42,7 @@ class PhotonSearchService(
     }
 
     suspend fun geocode(query: String): AddressSuggestion = withContext(Dispatchers.IO) {
-        val clean = query.trim()
+        val clean = normalizedRoutingAddress(query)
         require(clean.isNotBlank()) { "Address is empty." }
         de.drivetime.notifier.sharing.SharedDestination.coordinates(clean)?.let { (lat, lon) ->
             return@withContext AddressSuggestion(clean, lat, lon)
@@ -61,13 +61,9 @@ class PhotonSearchService(
         countryCode: String?,
         limit: Int
     ): List<AddressSuggestion> {
-        var failure: Exception? = null
-        for (endpoint in (listOf(baseUrl) + fallbackEndpoints).distinct()) {
-            try { return searchEndpoint(endpoint, query, language, countryCode, limit) }
-            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (error: Exception) { failure = error }
+        return firstNonEmptyLookup(listOf(baseUrl) + fallbackEndpoints) { endpoint ->
+            searchEndpoint(endpoint, query, language, countryCode, limit)
         }
-        throw failure ?: IllegalStateException("No Photon endpoint available.")
     }
 
     private suspend fun searchEndpoint(endpoint: String, query: String, language: String, countryCode: String?, limit: Int): List<AddressSuggestion> {

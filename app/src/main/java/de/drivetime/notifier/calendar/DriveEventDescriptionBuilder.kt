@@ -97,6 +97,7 @@ object DriveEventDescriptionBuilder {
                     appendLine("   ${tr(language, "Navigation", "Navigation")}: $driving")
                     appendLine("   ${tr(language, "Walk to destination", "Zum Ziel laufen")}: $walking")
                 }
+                if(charging.any {RoutePoiSource.AUTOBAHN in it.sources}) appendLine("Source: Autobahn GmbH")
                 val hasOsm = charging.any { RoutePoiSource.OSM in it.sources }
                 val hasBNetzA = charging.any { RoutePoiSource.BUNDESNETZAGENTUR in it.sources }
                 if (hasOsm) appendLine(tr(language, "Charging data: OpenStreetMap via Overpass. Private/member-only access is excluded; community data can be incomplete.", "Ladedaten: OpenStreetMap über Overpass. Private bzw. nur für Mitglieder zugängliche Stationen werden ausgeschlossen; Community-Daten können unvollständig sein."))

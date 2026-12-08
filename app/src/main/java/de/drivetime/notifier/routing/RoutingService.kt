@@ -38,8 +38,12 @@ private class FallbackRoutingService(
 
     override suspend fun route(request: RouteRequest): RouteEstimate {
         val geocoder = PhotonSearchService(settings.photonBaseUrl, context.packageName, settings.photonEndpoints)
-        val origin = geocoder.geocode(request.origin)
-        val destination = geocoder.geocode(request.destination)
+        val origin = try { geocoder.geocode(request.origin) }
+            catch(e:kotlinx.coroutines.CancellationException){throw e}
+            catch(e:Exception){throw RouteFailure("origin", e)}
+        val destination = try { geocoder.geocode(request.destination) }
+            catch(e:kotlinx.coroutines.CancellationException){throw e}
+            catch(e:Exception){throw RouteFailure("destination", e)}
         val points = ResolvedRoutePoints(
             originLatitude = origin.latitude ?: error("Origin latitude missing."),
             originLongitude = origin.longitude ?: error("Origin longitude missing."),
@@ -72,10 +76,7 @@ private class FallbackRoutingService(
             failures += "${provider.displayName}: $message"
         }
 
-        error(
-            if (failures.isEmpty()) "No routing provider is available."
-            else "All configured routing providers failed. " + failures.joinToString(" | ")
-        )
+        throw RouteFailure("providers", IllegalStateException(failures.joinToString(" | ")) )
     }
 
     override fun cancelActiveCalls() {

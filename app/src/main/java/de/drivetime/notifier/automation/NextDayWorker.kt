@@ -143,6 +143,7 @@ class NextDayWorker(
                 ),
                 previousEventEndMillis = previousEnd
             )
+            de.drivetime.notifier.traffic.TrafficScheduler.record(applicationContext, request, estimate, plan)
             val historyEntry = if (forced) RouteHistoryStore(applicationContext).recordSafely(applicationContext) {
                 val historyId = java.util.UUID.nameUUIDFromBytes((id.toString()+":"+identityKey).toByteArray()).toString()
                 RouteHistoryEntry.create(historyId, inputData.getLong("requested_at", calculationRevision),
