@@ -139,6 +139,7 @@ object PasswordBackup {
         put("chargingSpeedPreference", s.chargingSpeedPreference.id)
         put("chargingPreferredOperator", s.chargingPreferredOperator)
         put("chargingShowOtherOperators", s.chargingShowOtherOperators)
+        put("chargingUseAutobahn", s.chargingUseAutobahn)
         put("chargingUseBNetzA", s.chargingUseBNetzA)
         put("chargingNavigateViaStation", s.chargingNavigateViaStation)
         put("targetCalendarId", s.targetCalendarId)
@@ -224,6 +225,7 @@ object PasswordBackup {
             chargingSpeedPreference = ChargingSpeedPreference.fromId(j.optString("chargingSpeedPreference", defaults.chargingSpeedPreference.id)),
             chargingPreferredOperator = j.optString("chargingPreferredOperator", defaults.chargingPreferredOperator),
             chargingShowOtherOperators = j.optBoolean("chargingShowOtherOperators", defaults.chargingShowOtherOperators),
+            chargingUseAutobahn = j.optBoolean("chargingUseAutobahn", defaults.chargingUseAutobahn),
             chargingUseBNetzA = j.optBoolean("chargingUseBNetzA", defaults.chargingUseBNetzA),
             chargingNavigateViaStation = j.optBoolean("chargingNavigateViaStation", defaults.chargingNavigateViaStation),
             targetCalendarId = j.optLong("targetCalendarId", defaults.targetCalendarId),

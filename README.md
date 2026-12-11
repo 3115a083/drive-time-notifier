@@ -1,4 +1,9 @@
 <p align="center">
+
+## Entwicklung: Beta 1.4.1
+
+Optionale Autobahn-Stauprüfung mit Glockenübersicht und zusätzlicher Ladepunktquelle. [Bedienung, Datenfluss und Grenzen](docs/AUTOBAHN_ALERTS.md). Die öffentliche Version bleibt 1.4.0; 1.5 folgt erst nach Abnahme.
+
   <img src="branding/Applogo.png" alt="Drive Time Notifier" width="180">
 </p>
 

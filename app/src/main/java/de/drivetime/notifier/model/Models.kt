@@ -23,7 +23,9 @@ data class RouteEstimate(
     val originLongitude: Double? = null,
     val destinationLatitude: Double? = null,
     val destinationLongitude: Double? = null,
-    val providerId: String? = null
+    val providerId: String? = null,
+    val motorwaySpans: List<MotorwaySpan> = emptyList(),
+    val classifiedNonMotorway:List<IntRange> = emptyList()
 ) {
     val trafficDelaySeconds: Long get() = (durationSeconds - staticDurationSeconds).coerceAtLeast(0)
     val trafficProbabilityPercent: Int
@@ -43,3 +45,5 @@ data class AddressSuggestion(
     val latitude: Double? = null,
     val longitude: Double? = null
 )
+
+data class MotorwaySpan(val road:String,val first:Int,val last:Int)

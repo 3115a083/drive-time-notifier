@@ -17,6 +17,25 @@ import org.osmdroid.util.GeoPoint
 
 @RunWith(AndroidJUnit4::class)
 class RouteHistoryUiTest {
+    @Test fun historyButtonTracksEnabledSetting()=runBlocking {
+        val instrumentation=InstrumentationRegistry.getInstrumentation()
+        val c=instrumentation.targetContext
+        val device=UiDevice.getInstance(instrumentation)
+        SettingsStore(c).update(AppSettings(language=AppLanguage.GERMAN))
+        val store=RouteHistoryStore(c)
+        store.configure(false,50)
+        instrumentation.runOnMainSync { c.startActivity(Intent(c,MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) }
+        try {
+            assertTrue(device.wait(Until.hasObject(By.desc("Einstellungen")),15000))
+            assertFalse(device.hasObject(By.desc("Suchhistorie")))
+            store.configure(true,50)
+            assertTrue(device.wait(Until.hasObject(By.desc("Suchhistorie")),10000))
+            store.configure(false,50)
+            assertTrue(device.wait(Until.gone(By.desc("Suchhistorie")),10000))
+        }finally {store.configure(false,50)}
+    }
+
     @Test fun iconIsLeftOfSettingsAndHistoryCanBeViewedWithoutRecalculation()=runBlocking {
         val instrumentation=InstrumentationRegistry.getInstrumentation()
         val context=instrumentation.targetContext
@@ -86,8 +105,14 @@ class RouteHistoryUiTest {
             val apply=find(By.text("Eintragsgrenze übernehmen"))
             assertTrue("Limit action must be enabled after changing the number",apply.isEnabled)
             apply.click()
+            // UiAutomator injects the tap before Compose has necessarily handled it.
+            // Drain UI work first, then observe disk state off the instrumentation thread.
+            // A loaded software emulator can take longer than the old 10-second budget.
+            device.waitForIdle()
             try {
-                withTimeout(10_000){store.flow.first {it.limit==2}}
+                withContext(Dispatchers.IO) {
+                    withTimeout(30_000) { store.flow.first { it.limit == 2 } }
+                }
             } catch(error:TimeoutCancellationException) {
                 val state=store.flow.first()
                 throw AssertionError("Limit was not saved: limit=${state.limit}, error=${state.error}, actionEnabled=${apply.isEnabled}",error)

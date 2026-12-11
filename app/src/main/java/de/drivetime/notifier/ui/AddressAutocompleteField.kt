@@ -96,6 +96,7 @@ fun AddressAutocompleteField(
                                 .clickable {
                                     userEdited = false
                                     suggestions = emptyList()
+                                    PhotonSearchService.rememberChoice(listOf(settings.photonBaseUrl)+settings.photonEndpoints,suggestion)
                                     onValueChange(suggestion.label)
                                 }
                                 .padding(horizontal = 16.dp, vertical = 13.dp)
