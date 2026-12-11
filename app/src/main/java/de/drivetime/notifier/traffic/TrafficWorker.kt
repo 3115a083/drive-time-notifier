@@ -83,15 +83,22 @@ open class TrafficWorker(context:Context,params:WorkerParameters):CoroutineWorke
                 val coverage=if(d.prepared) "" else tr(lang," Motorway lookup incomplete."," Abschnittssuche unvollständig.")
                 val partial=if(missing.isEmpty())"" else tr(lang,"Unchecked: ","Ungeprüft: ")+missing.joinToString()+"."
                 val detail=(if(significant)TrafficNotifications.message(lang,d,assessment)+"\n" else "")+partial+coverage
-                val allowed=TrafficNotifications.allowed(applicationContext)
+                val allowed=runCatching {TrafficNotifications.allowed(applicationContext)}.getOrDefault(false)
+                var deliveryFailed=false
                 val changed=d.detail!=detail
                 store.complete(id,revision,{it.copy(reports=reports.toMap(),reportTime=timestamp,
                     status=if(missing.isEmpty() && d.prepared) {if(significant)"warning" else "checked"} else if(retryable())"partial_retry" else "partial",
                     checkedAt=if(missing.isEmpty() && d.prepared)System.currentTimeMillis() else 0,
-                    notified=previouslySent || (significant && allowed),detail=detail)}, {next->
-                    if(significant && allowed && (!previouslySent || changed)) TrafficNotifications.show(applicationContext,lang,next,detail)
+                    notified=significant && allowed,detail=detail)}, {next->
+                    if(significant && allowed && (!previouslySent || changed)) {
+                        try {TrafficNotifications.show(applicationContext,lang,next,detail)}
+                        catch(_:RuntimeException){deliveryFailed=true}
+                    } else if(!significant && previouslySent && missing.isEmpty() && d.prepared) {
+                        TrafficNotifications.cancel(applicationContext,id)
+                    }
                 })
-                previouslySent=previouslySent || (significant && allowed)
+                if(deliveryFailed)store.complete(id,revision,{it.copy(notified=false)})
+                previouslySent=significant && allowed && !deliveryFailed
                 d=d.copy(detail=detail)
             }
             for((road,sections) in roads) {

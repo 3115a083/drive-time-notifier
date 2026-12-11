@@ -17,6 +17,25 @@ import org.osmdroid.util.GeoPoint
 
 @RunWith(AndroidJUnit4::class)
 class RouteHistoryUiTest {
+    @Test fun historyButtonTracksEnabledSetting()=runBlocking {
+        val instrumentation=InstrumentationRegistry.getInstrumentation()
+        val c=instrumentation.targetContext
+        val device=UiDevice.getInstance(instrumentation)
+        SettingsStore(c).update(AppSettings(language=AppLanguage.GERMAN))
+        val store=RouteHistoryStore(c)
+        store.configure(false,50)
+        instrumentation.runOnMainSync { c.startActivity(Intent(c,MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) }
+        try {
+            assertTrue(device.wait(Until.hasObject(By.desc("Einstellungen")),15000))
+            assertFalse(device.hasObject(By.desc("Suchhistorie")))
+            store.configure(true,50)
+            assertTrue(device.wait(Until.hasObject(By.desc("Suchhistorie")),10000))
+            store.configure(false,50)
+            assertTrue(device.wait(Until.gone(By.desc("Suchhistorie")),10000))
+        }finally {store.configure(false,50)}
+    }
+
     @Test fun iconIsLeftOfSettingsAndHistoryCanBeViewedWithoutRecalculation()=runBlocking {
         val instrumentation=InstrumentationRegistry.getInstrumentation()
         val context=instrumentation.targetContext

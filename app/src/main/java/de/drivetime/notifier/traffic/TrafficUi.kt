@@ -134,7 +134,7 @@ private fun TrafficDialog(language:AppLanguage,state:TrafficState,onDismiss:()->
                                         else tr(language,"Retry motorway search","Abschnittssuche wiederholen"))}
                                 }
                                 if(d.checkedAt>0)Text(tr(language,"Checked: ","Geprüft: ")+stamp(d.checkedAt))
-                                if(d.status=="warning"&&!d.notified)Text(tr(language,"Notification could not be delivered. Check permissions.","Benachrichtigung konnte nicht zugestellt werden. Berechtigungen prüfen."))
+                                if((d.status=="warning" || (d.status.startsWith("partial") && TrafficPolicy.combine(d.reports.values.flatten()).significant(d.baselineMinutes,d.bufferMinutes,state.thresholdMinutes)))&&!d.notified)Text(tr(language,"Notification could not be delivered. Check permissions.","Benachrichtigung konnte nicht zugestellt werden. Berechtigungen prüfen."))
                                 Row(verticalAlignment=Alignment.CenterVertically) {
                                     Text(tr(language,"Check and notify","Prüfen und benachrichtigen"),Modifier.weight(1f))
                                     Switch(checked=d.enabled,onCheckedChange={change(d.id,it)},enabled=state.enabled&&d.departure>System.currentTimeMillis())
