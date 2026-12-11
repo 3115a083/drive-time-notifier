@@ -49,7 +49,7 @@ object TrafficNotifications {
         val manager=c.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(CHANNEL,tr(l,"Motorway alerts","Autobahnwarnungen"),NotificationManager.IMPORTANCE_HIGH))
         if(!allowed(c))return
-        val intent=Intent(c,MainActivity::class.java).putExtra(OPEN,true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val intent=Intent(c,MainActivity::class.java).setData(android.net.Uri.Builder().scheme("drivetime").authority("monitor").appendPath(d.id).build()).putExtra(OPEN,true).putExtra("traffic_drive_id",d.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val pending=PendingIntent.getActivity(c,7401,intent,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val recalculate=PendingIntent.getActivity(c,7402,
             Intent(c,TrafficRecalculateActivity::class.java)

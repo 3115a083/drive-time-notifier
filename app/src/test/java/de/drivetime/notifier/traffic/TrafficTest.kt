@@ -11,6 +11,16 @@ import kotlinx.coroutines.CancellationException
 class TrafficTest {
     private val route=listOf(RoadPoint(50.0,8.0),RoadPoint(50.01,8.0),RoadPoint(50.02,8.0))
     private fun jam(points:List<RoadPoint> = route,id:String="1",delay:Int?=20)=TrafficIncident(id,"A3",points,delay,false,true)
+    @Test fun dortmundEssenWestboundExcludesOppositeDirectionAndBeyondExit() {
+        val west=listOf(RoadPoint(51.49,7.40),RoadPoint(51.49,7.36),RoadPoint(51.49,7.32))
+        val road=west.zipWithNext().map {(a,b)->MotorwaySection("A40",listOf(a,b))}
+        assertEquals(20,TrafficPolicy.assess(west,listOf(jam(west)),road).delayMinutes)
+        assertEquals(0,TrafficPolicy.assess(west,listOf(jam(west.reversed())),road).delayMinutes)
+        assertEquals(0,TrafficPolicy.assess(west,listOf(jam(listOf(RoadPoint(51.49,7.30),RoadPoint(51.49,7.28)))),road).delayMinutes)
+        val run=orderedRuns(west,road.reversed()).single()
+        assertEquals(west,run.points)
+        assertEquals("Weststraße 12, 45127 Essen",shortAddress("Weststraße, 12, 45127, Essen, Nordrhein-Westfalen, Deutschland"))
+    }
     @Test fun recalculationTokenIsSingleUseAndMapsLinkEncodesAddresses() {
         assertFalse(TrafficRecalculationGate.consume("forged"))
         val token=TrafficRecalculationGate.issue()

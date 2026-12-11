@@ -24,7 +24,8 @@ data class RouteEstimate(
     val destinationLatitude: Double? = null,
     val destinationLongitude: Double? = null,
     val providerId: String? = null,
-    val motorwaySpans: List<MotorwaySpan> = emptyList()
+    val motorwaySpans: List<MotorwaySpan> = emptyList(),
+    val classifiedNonMotorway:List<IntRange> = emptyList()
 ) {
     val trafficDelaySeconds: Long get() = (durationSeconds - staticDurationSeconds).coerceAtLeast(0)
     val trafficProbabilityPercent: Int

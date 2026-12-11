@@ -135,6 +135,7 @@ class UnifiedRoutingService(
             val legs = trip.getJSONArray("legs")
             val points = mutableListOf<GeoPoint>()
             val spans=mutableListOf<de.drivetime.notifier.model.MotorwaySpan>()
+            val classified=mutableListOf<IntRange>()
             for (i in 0 until legs.length()) {
                 val decoded = PolylineDecoder.decode(legs.getJSONObject(i).getString("shape"), 6)
                 val offset=(points.size-1).coerceAtLeast(0)
@@ -144,6 +145,9 @@ class UnifiedRoutingService(
                     val names=m.optJSONArray("street_names")?:continue
                     val first=m.optInt("begin_shape_index",-1);val last=m.optInt("end_shape_index",-1)
                     if(first !in decoded.indices || last !in decoded.indices || last<=first)continue
+                    val refs=(0 until names.length()).map {names.optString(it).replace(" ","")}
+                    if(refs.none {it.matches(Regex("A[1-9][0-9]{0,2}"))} && refs.any {it.matches(Regex("(?:B|K|L|St)[1-9][0-9]{0,4}[a-z]?"))})
+                        classified+=(offset+first until offset+last)
                     for(k in 0 until names.length()) {
                         val road=names.optString(k).replace(" ","")
                         if(road.matches(Regex("A[1-9][0-9]{0,2}"))) spans+=de.drivetime.notifier.model.MotorwaySpan(road,offset+first,offset+last)
@@ -157,7 +161,7 @@ class UnifiedRoutingService(
                 staticDurationSeconds = summary.getDouble("time").toLong(),
                 distanceMeters = (summary.getDouble("length") * 1000.0).toLong(),
                 encodedPolyline = PolylineEncoder.encode(points),
-                motorwaySpans=spans,
+                motorwaySpans=spans,classifiedNonMotorway=classified,
                 warning = "Valhalla public routing is free/fair-use and does not include a guaranteed live-traffic feed.",
                 originLatitude = oLat,
                 originLongitude = oLon,

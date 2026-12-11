@@ -22,8 +22,8 @@ class TrafficUiTest {
         runBlocking {store.update {TrafficState(enabled=true,drives=listOf(d),ready=true)}}
         try {
             compose.setContent {MaterialTheme {TrafficBell(AppLanguage.GERMAN,openInitially=true)}}
-            compose.waitUntil(10000) {compose.onAllNodesWithText("Abschnittssuche wiederholen").fetchSemanticsNodes().isNotEmpty()}
-            compose.onNodeWithText("Abschnittssuche wiederholen").performClick()
+            compose.waitUntil(10000) {compose.onAllNodesWithContentDescription("Abschnittssuche wiederholen").fetchSemanticsNodes().isNotEmpty()}
+            compose.onNodeWithContentDescription("Abschnittssuche wiederholen").performClick()
             compose.waitUntil(10000) {runBlocking {store.flow.first().drives.single().revision!=d.revision}}
             val latest=runBlocking {store.flow.first().drives.single()}
             assertEquals(255,latest.nextPoint)
@@ -56,7 +56,9 @@ class TrafficUiTest {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val store=TrafficStore(context)
         val d=WatchedDrive("ui-traffic",origin="Start",destination="Ziel",departure=System.currentTimeMillis()+7200000,
-            arrival=System.currentTimeMillis()+8000000,baselineMinutes=0,bufferMinutes=5,polyline="",prepared=true,status="scheduled")
+            arrival=System.currentTimeMillis()+8000000,baselineMinutes=0,bufferMinutes=5,
+            polyline=de.drivetime.notifier.routing.PolylineEncoder.encode(listOf(org.osmdroid.util.GeoPoint(51.5,7.46),org.osmdroid.util.GeoPoint(51.45,7.01))),
+            sections=listOf(MotorwaySection("A40",listOf(RoadPoint(51.5,7.46),RoadPoint(51.45,7.01)))),prepared=true,status="scheduled")
         runBlocking {store.update {TrafficState(enabled=true,drives=listOf(d),ready=true)}}
         try {
             compose.setContent {MaterialTheme {TrafficBell(AppLanguage.GERMAN)}}
@@ -67,8 +69,12 @@ class TrafficUiTest {
             val screenshot=java.io.File(context.getExternalFilesDir(null),"traffic-overview.png")
             assertTrue(device.takeScreenshot(screenshot))
             device.executeShellCommand("cp ${screenshot.absolutePath} /data/local/tmp/traffic-overview.png")
-            compose.onNode(isToggleable()).performClick()
-            compose.waitUntil(10000) {runBlocking {!store.flow.first().drives.single().enabled}}
+            compose.onAllNodes(isToggleable()).assertCountEquals(0)
+            compose.onNodeWithText("Mehr anzeigen").performClick()
+            compose.waitUntil(10000) {compose.onAllNodesWithText("A40",substring=true).fetchSemanticsNodes().isNotEmpty()}
+            compose.onNode(hasSetTextAction()).performTextReplacement("35")
+            compose.waitUntil(10000) {runBlocking {store.flow.first().drives.single().leadOverride==35}}
+            compose.onNodeWithText("Alle Fahrten").performClick()
             compose.onNodeWithContentDescription("Fahrt löschen").performClick()
             compose.onNodeWithText("Löschen",useUnmergedTree=true).performClick()
             compose.waitUntil(10000) {runBlocking {store.flow.first().drives.isEmpty()}}

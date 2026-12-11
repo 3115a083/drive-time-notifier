@@ -11,6 +11,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.Cancel
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -75,80 +80,113 @@ fun TrafficPreferences(language:AppLanguage) {
 }
 
 @Composable
-fun TrafficBell(language:AppLanguage,openInitially:Boolean=false) {
+fun TrafficBell(language:AppLanguage,openInitially:Boolean=false,initialDrive:String?=null) {
     val context=LocalContext.current
     val store=remember {TrafficStore(context)}
     val state by store.flow.collectAsState(initial=TrafficState())
     var open by rememberSaveable {mutableStateOf(openInitially)}
-    if(state.enabled)IconButton(onClick={open=true}) {Icon(Icons.Outlined.Notifications,tr(language,"Monitored journeys","Fahrten mit Stauprüfung"))}
-    if(open)TrafficDialog(language,state,onDismiss={open=false})
+    var target by rememberSaveable {mutableStateOf(initialDrive)}
+    LaunchedEffect(state.drives,state.ready){
+        if(!state.ready||state.drives.isEmpty())return@LaunchedEffect
+        val now=System.currentTimeMillis()
+        if(state.drives.none {!it.enabled || it.departure<=now})
+            kotlinx.coroutines.delay((state.drives.minOf {it.departure}-now).coerceAtLeast(1))
+        TrafficScheduler.prune(context,System.currentTimeMillis())
+    }
+    if(state.enabled)IconButton(onClick={target=null;open=true}) {Icon(Icons.Outlined.Notifications,tr(language,"Monitored journeys","Fahrten mit Stauprüfung"))}
+    if(open)TrafficDialog(language,state,target,{target=it},{open=false;target=null})
 }
 
+private fun checkTime(d:WatchedDrive,s:TrafficState)=d.departure-(d.leadOverride?:s.leadMinutes)*60000L
+private fun statusLevel(d:WatchedDrive)=when(d.status){
+    "failed"->2
+    "checked","warning","scheduled"->if(d.prepared)0 else 1
+    else->1
+}
+private fun stageText(d:WatchedDrive,l:AppLanguage):String = when(d.status) {
+    "checked"->tr(l,"Checked: no significant matching report.","Geprüft: keine erhebliche passende Meldung.")
+    "warning","partial","partial_retry"->d.detail
+    "failed","failed_retry"->when(d.detail){
+        "geometry"->tr(l,"No usable route geometry. Recalculate this journey.","Keine nutzbare Streckengeometrie. Fahrt neu berechnen.")
+        "reports"->tr(l,"Traffic check incomplete.","Verkehrsprüfung unvollständig.")
+        else->tr(l,"Some sections remain unidentified.","Weitere Teilstücke noch ungeklärt.")
+    }
+    "no_motorways"->tr(l,"No motorway sections identified.","Keine Autobahnabschnitte erkannt.")
+    "scheduled"->tr(l,"Traffic check scheduled.","Verkehrsprüfung eingeplant.")
+    else->tr(l,"Identifying sections.","Abschnittssuche läuft.")
+}
 @Composable
-private fun TrafficDialog(language:AppLanguage,state:TrafficState,onDismiss:()->Unit) {
+private fun TrafficDialog(language:AppLanguage,state:TrafficState,selected:String?,select:(String?)->Unit,onDismiss:()->Unit) {
     val context=LocalContext.current;val scope=rememberCoroutineScope()
     var deletion by remember {mutableStateOf<String?>(null)}
     var error by remember {mutableStateOf(false)}
-    fun change(id:String,enabled:Boolean?=null,delete:Boolean=false) {
-        scope.launch {
-            try {TrafficScheduler.change(context,id,enabled,delete);error=false}
-            catch(e:CancellationException){throw e}catch(_:Exception){error=true}
-        }
+    fun perform(block:suspend ()->Unit){scope.launch {try {block();error=false}catch(e:CancellationException){throw e}catch(_:Exception){error=true}}}
+    val drives=state.drives.filter {it.enabled && it.departure>System.currentTimeMillis()}.sortedWith(compareBy({checkTime(it,state)},{it.departure},{it.id}))
+    val detail=drives.find {it.id==selected}
+    @Composable fun badge(d:WatchedDrive){
+        val level=statusLevel(d)
+        val label=if(level==0)tr(language,"Section search complete","Abschnittssuche abgeschlossen")
+            else if(d.prepared && d.sections.isNotEmpty())tr(language,"Retry traffic check","Stauprüfung wiederholen")
+            else tr(language,"Retry motorway search","Abschnittssuche wiederholen")
+        val icon=when(level){0->Icons.Outlined.CheckCircle;1->Icons.Outlined.HelpOutline;else->Icons.Outlined.Cancel}
+        val color=when(level){0->Color(0xff258449);1->Color(0xffac7800);else->MaterialTheme.colorScheme.error}
+        if(level==0)Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){Icon(icon,label,tint=color)}
+        else IconButton(enabled=state.enabled,onClick={perform {TrafficScheduler.retry(context,d.id,d.revision)}}){Icon(icon,label,tint=color)}
     }
-    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false)) {
+    Dialog(onDismissRequest={if(detail!=null)select(null) else onDismiss()},properties=DialogProperties(usePlatformDefaultWidth=false)) {
         Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background) {
-            Column(Modifier.safeDrawingPadding().padding(16.dp)) {
-                Text(tr(language,"Monitored journeys","Fahrten mit Stauprüfung"),style=MaterialTheme.typography.titleLarge)
-                Text(tr(language,"Turning a journey off cancels its check and warning. Delete removes its saved route. History and calendar entries remain separate.",
-                    "Ausschalten stoppt Prüfung und Warnung der Fahrt. Löschen entfernt deren gespeicherte Route. Historie und Kalendereinträge bleiben unabhängig."))
-                if(!state.enabled)Text(tr(language,"Global traffic checking is off.","Die Stauprüfung ist global ausgeschaltet."))
-                if(state.error||error)Text(tr(language,"Traffic data unavailable.","Stauprüfungen nicht verfügbar."),color=MaterialTheme.colorScheme.error)
-                if(state.drives.isEmpty())Text(tr(language,"No journeys yet. Calculate a future route with this feature enabled.","Noch keine Fahrten. Berechne bei aktivierter Funktion eine zukünftige Route."))
-                LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                    items(state.drives,key={it.id}) {d->
-                        OutlinedCard(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(12.dp)) {
-                                Text("${d.origin} → ${d.destination}",style=MaterialTheme.typography.titleSmall)
-                                Text(tr(language,"Departure: ","Abfahrt: ")+stamp(d.departure))
-                                Text(tr(language,"Check: ","Prüfung: ")+stamp(d.departure-state.leadMinutes*60000L))
-                                Text(d.sections.map {it.road}.distinct().joinToString(", "))
-                                val status=when(d.status) {
-                                    "no_motorways"->tr(language,"No matched German motorway sections.","Keine passenden deutschen Autobahnabschnitte erkannt.")
-                                    "scheduled"->tr(language,"Scheduled by Android.","Von Android eingeplant.")
-                                    "checked"->tr(language,"No significant matching warning reported. This does not guarantee a clear route.","Keine erhebliche passende Warnung gemeldet. Dies garantiert keine freie Strecke.")
-                                    "warning"->d.detail
-                                    "partial","partial_retry"->d.detail+if(d.status=="partial_retry")tr(language," Retry scheduled."," Erneute Prüfung eingeplant.") else ""
-                                    "failed","failed_retry"->when(d.detail) {
-                                        "geometry"->tr(language,"No usable route geometry. Recalculate route.","Keine nutzbare Streckengeometrie. Bitte Fahrt neu berechnen.")
-                                        "reports"->tr(language,"Traffic report check incomplete.","Verkehrsmeldungen unvollständig geprüft.")
-                                        else->tr(language,"Motorway lookup incomplete.","Autobahnabschnitte nicht vollständig ermittelt.")
-                                    }+if(d.status=="failed_retry")tr(language," Retry scheduled."," Erneuter Versuch eingeplant.") else ""
-                                    else->tr(language,"Identifying motorway sections…","Autobahnabschnitte werden ermittelt…")
-                                }
-                                Text(status)
-                                if(d.status in setOf("failed","failed_retry","partial","partial_retry","no_motorways") &&
-                                    d.detail!="geometry" && state.enabled && d.enabled && d.departure>System.currentTimeMillis()) {
-                                    TextButton(onClick={scope.launch {
-                                        try {TrafficScheduler.retry(context,d.id,d.revision)} catch(e:CancellationException){throw e}catch(_:Exception){error=true}
-                                    }}) {Text(if(d.prepared && d.sections.isNotEmpty())tr(language,"Retry traffic check","Stauprüfung wiederholen")
-                                        else tr(language,"Retry motorway search","Abschnittssuche wiederholen"))}
-                                }
-                                if(d.checkedAt>0)Text(tr(language,"Checked: ","Geprüft: ")+stamp(d.checkedAt))
-                                if((d.status=="warning" || (d.status.startsWith("partial") && TrafficPolicy.combine(d.reports.values.flatten()).significant(d.baselineMinutes,d.bufferMinutes,state.thresholdMinutes)))&&!d.notified)Text(tr(language,"Notification could not be delivered. Check permissions.","Benachrichtigung konnte nicht zugestellt werden. Berechtigungen prüfen."))
-                                Row(verticalAlignment=Alignment.CenterVertically) {
-                                    Text(tr(language,"Check and notify","Prüfen und benachrichtigen"),Modifier.weight(1f))
-                                    Switch(checked=d.enabled,onCheckedChange={change(d.id,it)},enabled=state.enabled&&d.departure>System.currentTimeMillis())
-                                    IconButton(onClick={deletion=d.id}) {Icon(Icons.Outlined.Delete,tr(language,"Delete journey","Fahrt löschen"))}
+            Column(Modifier.safeDrawingPadding().padding(horizontal=14.dp)) {
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Text(if(detail==null)tr(language,"Monitored journeys","Fahrten mit Stauprüfung") else
+                        tr(language,"Journey details","Fahrtdetails"),Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)
+                    IconButton(onClick=onDismiss){Icon(Icons.Outlined.Close,tr(language,"Close","Schließen"))}
+                }
+                if(error||state.error)Text(tr(language,"Could not load or save changes.","Änderung oder Laden fehlgeschlagen."))
+                if(detail==null) {
+                    if(drives.isEmpty())Text(tr(language,"No upcoming monitored journeys.","Keine bevorstehenden Fahrten mit Stauprüfung."))
+                    LazyColumn(verticalArrangement=Arrangement.spacedBy(6.dp)){
+                        items(drives,key={it.id}) {d->
+                            OutlinedCard(Modifier.fillMaxWidth()) {
+                                Row(Modifier.padding(start=4.dp,end=4.dp),verticalAlignment=Alignment.CenterVertically) {
+                                    badge(d)
+                                    Column(Modifier.weight(1f)) {
+                                        Text("${shortAddress(d.origin)} → ${shortAddress(d.destination)}",style=MaterialTheme.typography.titleSmall,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                        Text(stamp(d.departure),style=MaterialTheme.typography.bodySmall)
+                                        TextButton(onClick={select(d.id)}){Text(tr(language,"Show more","Mehr anzeigen"))}
+                                    }
+                                    IconButton(onClick={deletion=d.id}){Icon(Icons.Outlined.Delete,tr(language,"Delete journey","Fahrt löschen"))}
                                 }
                             }
                         }
                     }
+                } else key(detail.id) {
+                    val d=detail
+                    val g=journeyGeometry(d)
+                    LazyColumn(verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                        item {TextButton(onClick={select(null)}) {Text(tr(language,"All journeys","Alle Fahrten"))}}
+                        item {Text("${shortAddress(d.origin)} → ${shortAddress(d.destination)}",style=MaterialTheme.typography.titleMedium)
+                            Text(tr(language,"Departure: ","Abfahrt: ")+stamp(d.departure))}
+                        item {if(g!=null)JourneyMap(g,language) else LinearProgressIndicator()}
+                        item {Row(verticalAlignment=Alignment.CenterVertically){badge(d);Text(stageText(d,language))}}
+                        item {Text(tr(language,"Planned check: ","Geplante Prüfung: ")+stamp(checkTime(d,state)))
+                            if(d.checkedAt>0) Text(tr(language,"Last checked: ","Zuletzt geprüft: ")+stamp(d.checkedAt))
+                            NumberDraftField(d.leadOverride?:state.leadMinutes,tr(language,"Minutes before departure","Minuten vor Abfahrt"),1,1440,d.id){v->perform {TrafficScheduler.setLead(context,d.id,v)}}}
+                        item {Text(tr(language,"Known motorway sections in travel order","Erkannte Autobahnabschnitte in Fahrtrichtung"),style=MaterialTheme.typography.titleSmall)
+                            if(!d.prepared)Text(tr(language,"Additional sections may still be missing.","Weitere Teilstücke können noch fehlen."))}
+                        items(g?.runs.orEmpty()) {run->
+                            val a=run.points.first();val b=run.points.last()
+                            val bearing=(Math.toDegrees(kotlin.math.atan2(b.x-a.x,b.y-a.y))+360)%360
+                            val dirs=if(language==AppLanguage.GERMAN)listOf("N","NO","O","SO","S","SW","W","NW") else listOf("N","NE","E","SE","S","SW","W","NW")
+                            val extent=if(run.startKm!=null && run.endKm!=null) " · km %.1f → %.1f".format(run.startKm,run.endKm) else ""
+                            Text("●  ${run.road} · ${dirs[((bearing+22.5)/45).toInt()%8]}$extent",color=Color(colorFor(run.road)))
+                        }
+                        if(g?.runs?.isNotEmpty()==true)item {Text(tr(language,"Distances from journey start.","Kilometer ab Fahrtbeginn."),style=MaterialTheme.typography.bodySmall)}
+                    }
                 }
-                TextButton(onClick=onDismiss) {Text(tr(language,"Close","Schließen"))}
             }
         }
     }
     deletion?.let {id->AlertDialog(onDismissRequest={deletion=null},title={Text(tr(language,"Delete monitoring?","Stauprüfung löschen?"))},
-        confirmButton={TextButton(onClick={change(id,delete=true);deletion=null}) {Text(tr(language,"Delete","Löschen"))}},
+        confirmButton={TextButton(onClick={perform {TrafficScheduler.change(context,id,delete=true)};deletion=null}) {Text(tr(language,"Delete","Löschen"))}},
         dismissButton={TextButton(onClick={deletion=null}) {Text(tr(language,"Cancel","Abbrechen"))}})}
 }

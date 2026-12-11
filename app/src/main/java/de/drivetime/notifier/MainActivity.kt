@@ -221,7 +221,7 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     actions = {
-                        TrafficBell(settings.language, initialIntent.getBooleanExtra(TrafficNotifications.OPEN, false))
+                        TrafficBell(settings.language, initialIntent.getBooleanExtra(TrafficNotifications.OPEN, false),initialIntent.getStringExtra("traffic_drive_id"))
                         val history by remember(context) { RouteHistoryStore(context).flow }.collectAsState(initial=RouteHistoryState())
                         if(history.ready && history.enabled) IconButton(onClick = { showHistory = true }) {
                             Icon(Icons.Outlined.History, contentDescription = tr(settings.language, "Search history", "Suchhistorie"))

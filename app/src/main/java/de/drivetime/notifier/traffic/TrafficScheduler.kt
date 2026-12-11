@@ -21,7 +21,7 @@ object TrafficScheduler {
         }
         val request=OneTimeWorkRequestBuilder<TrafficWorker>().addTag(TAG)
             .setInputData(workDataOf("id" to d.id,"revision" to d.revision))
-            .setInitialDelay(delayOverride ?: (if(d.prepared)due(d.departure,s.leadMinutes,System.currentTimeMillis()) else 0),TimeUnit.MILLISECONDS)
+            .setInitialDelay(delayOverride ?: (if(d.prepared)due(d.departure,d.leadOverride?:s.leadMinutes,System.currentTimeMillis()) else 0),TimeUnit.MILLISECONDS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build()
         wm.enqueueUniqueWork("traffic-${d.id}",if(followUp)ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE,request)
@@ -44,10 +44,10 @@ object TrafficScheduler {
                         if(size>=20000)break
                     }
                 }.take(20000)
-                val d=WatchedDrive(id,sections=seeds,origin=request.origin.take(4096),destination=request.destination.take(4096),
+                val d=WatchedDrive(id,sections=seeds,classified=route.classifiedNonMotorway,origin=request.origin.take(4096),destination=request.destination.take(4096),
                     departure=plan.departureMillis,arrival=request.arrivalMillis,baselineMinutes=(route.trafficDelaySeconds/60).toInt(),
                     bufferMinutes=plan.appliedBufferMinutes,polyline=route.encodedPolyline.takeIf {it.length<=200000}?:"",
-                    enabled=old?.enabled?:true)
+                    enabled=old?.enabled?:true,leadOverride=old?.leadOverride)
                 s.copy(drives=(listOf(d)+s.drives.filterNot {it.id==id||it.arrival<System.currentTimeMillis()-86400000}).take(100))
             }
             state.drives.firstOrNull {it.origin==request.origin&&it.destination==request.destination&&it.arrival==request.arrivalMillis}
@@ -80,6 +80,23 @@ object TrafficScheduler {
             else d
         })}
         state.drives.firstOrNull {it.id==id && it.revision==newRevision && state.enabled && it.enabled}?.let {schedule(context,it,state)}
+    }
+    suspend fun setLead(context:Context,id:String,minutes:Int) {
+        require(minutes in 1..1440)
+        val revision=UUID.randomUUID().toString()
+        val state=TrafficStore(context).update {s->s.copy(drives=s.drives.map {d->
+            if(d.id!=id || !d.enabled || d.departure<=System.currentTimeMillis() || (d.leadOverride?:s.leadMinutes)==minutes)d
+            else d.copy(leadOverride=minutes,revision=revision,checkedAt=0,reports=emptyMap(),reportTime=0,notified=false,
+                detail="",status=if(!d.prepared)"queued" else if(d.sections.isEmpty())"no_motorways" else "scheduled")
+        })}
+        state.drives.find {it.revision==revision}?.let {TrafficNotifications.cancel(context,it.id);schedule(context,it,state)}
+    }
+    suspend fun prune(context:Context,now:Long) {
+        val removed=mutableListOf<String>()
+        TrafficStore(context).update {s->s.copy(drives=s.drives.filter {d->
+            (d.departure>now && d.enabled).also {keep->if(!keep)removed+=d.id}
+        })}
+        removed.forEach {WorkManager.getInstance(context).cancelUniqueWork("traffic-$it");TrafficNotifications.cancel(context,it)}
     }
     suspend fun reconcile(context:Context) {
         val s=TrafficStore(context).flow.first()

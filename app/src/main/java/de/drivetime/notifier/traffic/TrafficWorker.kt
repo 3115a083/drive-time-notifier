@@ -42,7 +42,9 @@ open class TrafficWorker(context:Context,params:WorkerParameters):CoroutineWorke
                 stage="sections"
                 var start=d.nextPoint
                 val known=d.sections.map {it.points}.toHashSet()
-                fun knownEdge(i:Int)=listOf(route[i],route[i+1]) in known
+                val classified=BooleanArray(route.size)
+                for(range in d.classified)for(i in range.first.coerceAtLeast(0)..range.last.coerceAtMost(route.lastIndex))classified[i]=true
+                fun knownEdge(i:Int)=classified[i] || listOf(route[i],route[i+1]) in known
                 var failed=false
                 val batchStarted=android.os.SystemClock.elapsedRealtime()
                 while(start<points.lastIndex) {
@@ -62,13 +64,13 @@ open class TrafficWorker(context:Context,params:WorkerParameters):CoroutineWorke
                     start=end
                     if(start<points.lastIndex && android.os.SystemClock.elapsedRealtime()-batchStarted>90000) {
                         val latest=active()?:return Result.success()
-                        if(latest.sections.isNotEmpty() && TrafficScheduler.due(latest.departure,state.leadMinutes,System.currentTimeMillis())==0L)break
+                        if(latest.sections.isNotEmpty() && TrafficScheduler.due(latest.departure,latest.leadOverride?:state.leadMinutes,System.currentTimeMillis())==0L)break
                         TrafficScheduler.afterPreparation(applicationContext,latest,state,0);return Result.success()
                     }
                 }
                 d=active()?:return Result.success()
                 if(failed) {
-                    val delay=TrafficScheduler.due(d.departure,state.leadMinutes,System.currentTimeMillis())
+                    val delay=TrafficScheduler.due(d.departure,d.leadOverride?:state.leadMinutes,System.currentTimeMillis())
                     if(delay>1000 && !retryable()) {
                         store.complete(id,revision,{it.copy(status="failed_retry",detail="sections")})
                         TrafficScheduler.afterPreparation(applicationContext,d,state,delay)
@@ -78,7 +80,7 @@ open class TrafficWorker(context:Context,params:WorkerParameters):CoroutineWorke
                 }
             }
             if(d.sections.isEmpty())return Result.success()
-            if(TrafficScheduler.due(d.departure,state.leadMinutes,System.currentTimeMillis())>1000) {
+            if(TrafficScheduler.due(d.departure,d.leadOverride?:state.leadMinutes,System.currentTimeMillis())>1000) {
                 TrafficScheduler.afterPreparation(applicationContext,d,state);return Result.success()
             }
             stage="reports"
