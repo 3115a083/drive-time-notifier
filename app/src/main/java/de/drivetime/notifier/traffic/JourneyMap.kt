@@ -44,7 +44,7 @@ internal fun orderedRuns(route:List<RoadPoint>,sections:List<MotorwaySection>):L
         val mid=RoadPoint((a.lat+b.lat)/2,(a.lon+b.lon)/2)
         val len=hypot(a.x-b.x,a.y-b.y)
         Edge(s.road,a,b,index?.match(mid,b,80.0)?.position?.minus(len/2)?.coerceAtLeast(0.0),len)
-    }}.distinct().sortedBy {it.pos?:Double.MAX_VALUE}
+    }}.distinct().sortedWith(compareBy({it.road},{it.pos?:Double.MAX_VALUE}))
     val runs=mutableListOf<MappedRun>()
     var line=mutableListOf<RoadPoint>();var first:Edge?=null;var last:Edge?=null
     fun finish(){val f=first?:return;val l=last?:return;runs+=MappedRun(f.road,line,f.pos?.div(1000),l.pos?.plus(l.length)?.div(1000))}
@@ -52,7 +52,7 @@ internal fun orderedRuns(route:List<RoadPoint>,sections:List<MotorwaySection>):L
         if(last?.road!=e.road || last?.b!=e.a) {finish();first=e;line=mutableListOf(e.a)}
         line+=e.b;last=e
     }
-    finish();return runs
+    finish();return runs.sortedBy {it.startKm?:Double.MAX_VALUE}
 }
 internal val roadColors=listOf(0xffbb4812.toInt(),0xff007e72.toInt(),0xff7545ac.toInt(),0xff1261ac.toInt())
 internal fun colorFor(road:String)=roadColors[(road.drop(1).toIntOrNull()?:0)%roadColors.size]

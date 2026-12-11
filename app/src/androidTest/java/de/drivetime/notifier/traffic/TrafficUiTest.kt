@@ -13,6 +13,23 @@ import org.junit.Assert.*
 
 class TrafficUiTest {
     @get:Rule val compose=createComposeRule()
+    @Test fun expiredJourneysAreRemovedAndTripsSortByTheirOwnCheckTime() {
+        val c=InstrumentationRegistry.getInstrumentation().targetContext
+        val store=TrafficStore(c);val now=System.currentTimeMillis()
+        fun trip(id:String,hours:Int,lead:Int)=WatchedDrive(id,origin=id,destination="Ziel",departure=now+hours*3600000L,
+            arrival=now+(hours+1)*3600000L,baselineMinutes=0,bufferMinutes=0,polyline="",leadOverride=lead)
+        val later=trip("Alpha",3,10);val earlier=trip("Zulu",4,180)
+        runBlocking {store.update {TrafficState(enabled=true,drives=listOf(later,trip("Expired",-1,60),earlier),ready=true)}}
+        try {
+            compose.setContent {MaterialTheme {TrafficBell(AppLanguage.GERMAN,true)}}
+            compose.waitUntil(10000) {runBlocking {store.flow.first().drives.size==2}}
+            val first=compose.onNodeWithText("Zulu → Ziel").fetchSemanticsNode().boundsInRoot
+            val second=compose.onNodeWithText("Alpha → Ziel").fetchSemanticsNode().boundsInRoot
+            assertTrue(first.top<second.top)
+            compose.onNodeWithText("Expired → Ziel").assertDoesNotExist()
+        } finally {runBlocking {store.update {TrafficState(ready=true)}}}
+    }
+
     @Test fun failedSectionLookupCanBeRetriedWithoutLosingCheckpoint() {
         val c=InstrumentationRegistry.getInstrumentation().targetContext
         val store=TrafficStore(c)
@@ -71,9 +88,15 @@ class TrafficUiTest {
             device.executeShellCommand("cp ${screenshot.absolutePath} /data/local/tmp/traffic-overview.png")
             compose.onAllNodes(isToggleable()).assertCountEquals(0)
             compose.onNodeWithText("Mehr anzeigen").performClick()
-            compose.waitUntil(10000) {compose.onAllNodesWithText("A40",substring=true).fetchSemanticsNodes().isNotEmpty()}
+            val list=compose.onNode(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.ScrollToIndex))
+            compose.waitUntil(10000) {
+                runCatching {list.performScrollToNode(hasText("A40",substring=true))}.isSuccess
+            }
+            compose.onNodeWithText("A40",substring=true).assertIsDisplayed()
+            list.performScrollToNode(hasSetTextAction())
             compose.onNode(hasSetTextAction()).performTextReplacement("35")
             compose.waitUntil(10000) {runBlocking {store.flow.first().drives.single().leadOverride==35}}
+            compose.onNode(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.ScrollToIndex)).performScrollToIndex(0)
             compose.onNodeWithText("Alle Fahrten").performClick()
             compose.onNodeWithContentDescription("Fahrt löschen").performClick()
             compose.onNodeWithText("Löschen",useUnmergedTree=true).performClick()
