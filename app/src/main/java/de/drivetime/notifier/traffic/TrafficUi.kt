@@ -117,10 +117,22 @@ private fun TrafficDialog(language:AppLanguage,state:TrafficState,onDismiss:()->
                                     "scheduled"->tr(language,"Scheduled by Android.","Von Android eingeplant.")
                                     "checked"->tr(language,"No significant matching warning reported. This does not guarantee a clear route.","Keine erhebliche passende Warnung gemeldet. Dies garantiert keine freie Strecke.")
                                     "warning"->d.detail
-                                    "failed"->tr(language,"Check failed. No reliable traffic assessment available.","Prüfung fehlgeschlagen. Keine verlässliche Verkehrseinschätzung verfügbar.")
+                                    "partial","partial_retry"->d.detail+if(d.status=="partial_retry")tr(language," Retry scheduled."," Erneute Prüfung eingeplant.") else ""
+                                    "failed","failed_retry"->when(d.detail) {
+                                        "geometry"->tr(language,"No usable route geometry. Recalculate route.","Keine nutzbare Streckengeometrie. Bitte Fahrt neu berechnen.")
+                                        "reports"->tr(language,"Traffic report check incomplete.","Verkehrsmeldungen unvollständig geprüft.")
+                                        else->tr(language,"Motorway lookup incomplete.","Autobahnabschnitte nicht vollständig ermittelt.")
+                                    }+if(d.status=="failed_retry")tr(language," Retry scheduled."," Erneuter Versuch eingeplant.") else ""
                                     else->tr(language,"Identifying motorway sections…","Autobahnabschnitte werden ermittelt…")
                                 }
                                 Text(status)
+                                if(d.status in setOf("failed","failed_retry","partial","partial_retry","no_motorways") &&
+                                    d.detail!="geometry" && state.enabled && d.enabled && d.departure>System.currentTimeMillis()) {
+                                    TextButton(onClick={scope.launch {
+                                        try {TrafficScheduler.retry(context,d.id,d.revision)} catch(e:CancellationException){throw e}catch(_:Exception){error=true}
+                                    }}) {Text(if(d.prepared && d.sections.isNotEmpty())tr(language,"Retry traffic check","Stauprüfung wiederholen")
+                                        else tr(language,"Retry motorway search","Abschnittssuche wiederholen"))}
+                                }
                                 if(d.checkedAt>0)Text(tr(language,"Checked: ","Geprüft: ")+stamp(d.checkedAt))
                                 if(d.status=="warning"&&!d.notified)Text(tr(language,"Notification could not be delivered. Check permissions.","Benachrichtigung konnte nicht zugestellt werden. Berechtigungen prüfen."))
                                 Row(verticalAlignment=Alignment.CenterVertically) {

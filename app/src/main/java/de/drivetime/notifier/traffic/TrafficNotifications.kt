@@ -62,7 +62,7 @@ object TrafficNotifications {
             .setContentTitle(if(d.id==TEST_DRIVE) tr(l,"TEST: motorway warning","TEST: Autobahnwarnung") else tr(l,"Possible delay: ${d.destination}","Mögliche Verspätung: ${d.destination}"))
             .setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .addAction(0,tr(l,"Recalculate route","Strecke neu berechnen"),recalculate)
-            .setContentIntent(pending).setAutoCancel(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE).build()
+            .setOnlyAlertOnce(true).setContentIntent(pending).setAutoCancel(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE).build()
         NotificationManagerCompat.from(c).notify(d.id,7401,notification)
     }
 }

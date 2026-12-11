@@ -3,68 +3,114 @@ package de.drivetime.notifier.traffic
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import de.drivetime.notifier.data.SettingsStore
-import de.drivetime.notifier.routing.OsmEnrichmentClient
-import de.drivetime.notifier.routing.PolylineDecoder
-import kotlinx.coroutines.CancellationException
+import de.drivetime.notifier.data.*
+import de.drivetime.notifier.routing.*
+import de.drivetime.notifier.ui.tr
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeout
+import org.osmdroid.util.GeoPoint
 
-class TrafficWorker(context:Context,params:WorkerParameters):CoroutineWorker(context,params) {
+open class TrafficWorker(context:Context,params:WorkerParameters):CoroutineWorker(context,params) {
+    internal open suspend fun lookup(points:List<GeoPoint>,settings:AppSettings):List<MotorwaySection> {
+        val ways=OsmEnrichmentClient(settings.overpassBaseUrl,settings.overpassEndpoints,settings.overpassSplitRequests).motorwayWays(points)
+        return TrafficGeometry.sections(points.map { RoadPoint(it.latitude,it.longitude) },ways)
+    }
+    private val api by lazy { AutobahnClient() }
+    internal open suspend fun warnings(road:String)=api.warnings(road)
+
     override suspend fun doWork():Result {
         val store=TrafficStore(applicationContext)
         val state=store.flow.first()
+        if(state.error)return Result.retry()
         val id=inputData.getString("id")?:return Result.failure()
         val revision=inputData.getString("revision")?:return Result.failure()
-        val drive=state.drives.firstOrNull {it.id==id&&it.revision==revision}?:return Result.success()
-        if(!state.enabled||!drive.enabled||drive.departure<=System.currentTimeMillis()||drive.checkedAt>0)return Result.success()
+        suspend fun active():WatchedDrive? {
+            val current=store.flow.first()
+            return current.drives.find { current.enabled && it.enabled && it.id==id && it.revision==revision &&
+                it.departure>System.currentTimeMillis() && it.checkedAt==0L }
+        }
+        var d=active()?:return Result.success()
+        val settings=SettingsStore(applicationContext).flow.first()
+        val lang=settings.language
+        fun retryable()=runAttemptCount<2 && d.departure>System.currentTimeMillis()+30000
+        var stage="geometry"
         try {
-            val route=PolylineDecoder.decode(drive.polyline)
-            check(route.size in 2..12000) {"geometry"}
-            if(!drive.prepared) {
-                val settings=SettingsStore(applicationContext).flow.first()
-                val ways=OsmEnrichmentClient(settings.overpassBaseUrl,settings.overpassEndpoints,settings.overpassSplitRequests)
-                    .motorwayWays(route)
-                val sections=TrafficGeometry.sections(route.map {RoadPoint(it.latitude,it.longitude)},ways)
-                store.complete(id,revision,{it.copy(sections=sections,prepared=true,status=if(sections.isEmpty())"no_motorways" else "scheduled")})
-                val latest=store.flow.first()
-                latest.drives.firstOrNull {it.id==id&&it.revision==revision}?.let {d->
-                    if(sections.isNotEmpty())TrafficScheduler.afterPreparation(applicationContext,d,latest)
+            val points=PolylineDecoder.decode(d.polyline)
+            require(points.size in 2..12000)
+            val route=points.map {RoadPoint(it.latitude,it.longitude)}
+            if(!d.prepared) {
+                stage="sections"
+                var start=d.nextPoint
+                val known=d.sections.map {it.points}.toHashSet()
+                fun knownEdge(i:Int)=listOf(route[i],route[i+1]) in known
+                var failed=false
+                while(start<points.lastIndex) {
+                    if(active()==null)return Result.success()
+                    val covered=knownEdge(start)
+                    var end=start+1
+                    while(end<points.lastIndex && end-start<255 && knownEdge(end)==covered)end++
+                    val found=try {if(covered)emptyList() else lookup(points.subList(start,end+1),settings)}
+                        catch(e:CancellationException){throw e}
+                        catch(_:Exception){failed=true;break}
+                    store.complete(id,revision,{old->
+                        val merged=(old.sections+found).distinct()
+                        require(merged.size<=20000)
+                        old.copy(sections=merged,nextPoint=end,prepared=end==points.lastIndex,
+                            status=if(end<points.lastIndex)"identifying" else if(merged.isEmpty())"no_motorways" else "scheduled")
+                    })
+                    start=end
                 }
-                return Result.success()
+                d=active()?:return Result.success()
+                if(failed && (d.sections.isEmpty() || TrafficScheduler.due(d.departure,state.leadMinutes,System.currentTimeMillis())>1000))
+                    error("sections")
             }
-            if(drive.sections.isEmpty())return Result.success()
-            // Clock changes or early retries must not execute a traffic query before the requested window.
-            if(TrafficScheduler.due(drive.departure,state.leadMinutes,System.currentTimeMillis())>1000) {
-                TrafficScheduler.afterPreparation(applicationContext,drive,state);return Result.success()
+            if(d.sections.isEmpty())return Result.success()
+            if(TrafficScheduler.due(d.departure,state.leadMinutes,System.currentTimeMillis())>1000) {
+                TrafficScheduler.afterPreparation(applicationContext,d,state);return Result.success()
             }
-            val incidents=withTimeout(120000) {
-                val api=AutobahnClient()
-                buildList {
-                    val roads=drive.sections.map {it.road}.distinct();check(roads.size<=40)
-                    for(road in roads) {
-                        val current=store.flow.first()
-                        if(!current.enabled||current.drives.none {it.id==id&&it.revision==revision&&it.enabled})throw CancellationException()
-                        addAll(api.warnings(road))
-                    }
-                }
+            stage="reports"
+            val roads=d.sections.groupBy {it.road}
+            val now=System.currentTimeMillis()
+            val fresh=d.prepared && now-d.reportTime in 0L..300000L && d.status !in setOf("scheduled","identifying")
+            val reports=(if(fresh)d.reports else emptyMap()).toMutableMap()
+            val timestamp=if(fresh)d.reportTime else now
+            val deadline=android.os.SystemClock.elapsedRealtime()+120000
+            var previouslySent=d.notified
+            suspend fun checkpoint() {
+                val missing=roads.keys-reports.keys
+                val assessment=TrafficPolicy.combine(reports.values.flatten())
+                val significant=assessment.significant(d.baselineMinutes,d.bufferMinutes,state.thresholdMinutes)
+                val coverage=if(d.prepared) "" else tr(lang," Motorway lookup incomplete."," Abschnittssuche unvollständig.")
+                val partial=if(missing.isEmpty())"" else tr(lang,"Unchecked: ","Ungeprüft: ")+missing.joinToString()+"."
+                val detail=(if(significant)TrafficNotifications.message(lang,d,assessment)+"\n" else "")+partial+coverage
+                val allowed=TrafficNotifications.allowed(applicationContext)
+                val changed=d.detail!=detail
+                store.complete(id,revision,{it.copy(reports=reports.toMap(),reportTime=timestamp,
+                    status=if(missing.isEmpty() && d.prepared) {if(significant)"warning" else "checked"} else if(retryable())"partial_retry" else "partial",
+                    checkedAt=if(missing.isEmpty() && d.prepared)System.currentTimeMillis() else 0,
+                    notified=previouslySent || (significant && allowed),detail=detail)}, {next->
+                    if(significant && allowed && (!previouslySent || changed)) TrafficNotifications.show(applicationContext,lang,next,detail)
+                })
+                previouslySent=previouslySent || (significant && allowed)
+                d=d.copy(detail=detail)
             }
-            val assessment=TrafficPolicy.assess(route.map {RoadPoint(it.latitude,it.longitude)},incidents,drive.sections)
-            val significant=assessment.significant(drive.baselineMinutes,drive.bufferMinutes,state.thresholdMinutes)
-            val settings=SettingsStore(applicationContext).flow.first()
-            val detail=TrafficNotifications.message(settings.language,drive,assessment)
-            store.complete(id,revision,{it.copy(checkedAt=System.currentTimeMillis(),status=if(significant)"warning" else "checked",
-                detail=if(significant)detail else "",notified=significant&&TrafficNotifications.allowed(applicationContext))}, {d->
-                if(significant&&!drive.notified)TrafficNotifications.show(applicationContext,settings.language,d,detail)
-            })
-            return Result.success()
-        }catch(e:kotlinx.coroutines.TimeoutCancellationException) {
-            store.complete(id,revision,{it.copy(status="failed",detail="timeout")})
-            return if(runAttemptCount<2)Result.retry() else Result.failure()
+            for((road,sections) in roads) {
+                if(road in reports)continue
+                if(active()==null)return Result.success()
+                if(android.os.SystemClock.elapsedRealtime()>=deadline)break
+                try {reports[road]=TrafficPolicy.matches(route,warnings(road),sections)}
+                catch(e:CancellationException){throw e}
+                catch(_:Exception){continue}
+                checkpoint()
+            }
+            if(d.prepared && roads.keys.all {it in reports})return Result.success()
+            checkpoint()
+            return if(retryable())Result.retry() else Result.failure()
         }catch(e:CancellationException){throw e}
-        catch(e:Exception) {
-            store.complete(id,revision,{it.copy(status="failed",detail=e.javaClass.simpleName)})
-            return if(runAttemptCount<2 && drive.departure>System.currentTimeMillis()+60000)Result.retry() else Result.failure()
+        catch(_:Exception) {
+            val retry=stage!="geometry" && retryable()
+            store.complete(id,revision,{it.copy(status=if(retry)"failed_retry" else "failed",detail=stage)})
+            return if(retry)Result.retry() else Result.failure()
         }
     }
 }

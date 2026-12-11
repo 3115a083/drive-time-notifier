@@ -89,11 +89,12 @@ data class TrafficAssessment(val delayMinutes:Int,val uncertain:Boolean,val bloc
     fun significant(baselineMinutes:Int,bufferMinutes:Int,threshold:Int) = blocked || uncertain || delayMinutes-baselineMinutes-bufferMinutes>=threshold
 }
 object TrafficPolicy {
-    fun assess(route:List<RoadPoint>,incidents:List<TrafficIncident>,sections:List<MotorwaySection>?=null):TrafficAssessment {
+    data class Hit(val start:Double,val end:Double,val delay:Int,val uncertain:Boolean,val blocked:Boolean,val title:String,val id:String)
+    fun assess(route:List<RoadPoint>,incidents:List<TrafficIncident>,sections:List<MotorwaySection>?=null)=combine(matches(route,incidents,sections))
+    fun matches(route:List<RoadPoint>,incidents:List<TrafficIncident>,sections:List<MotorwaySection>?=null):List<Hit> {
         val index=RouteIndex(route)
         val motorway=sections?.takeIf {it.isNotEmpty()}?.let {RouteIndex(it.flatMap {s->s.points}, (1 until it.size*2 step 2).toSet())}
-        data class Hit(val start:Double,val end:Double,val delay:Int,val uncertain:Boolean,val blocked:Boolean,val title:String)
-        val hits=incidents.distinctBy {it.id}.mapNotNull {incident->
+        return incidents.distinctBy {it.id}.mapNotNull {incident->
             var length=0.0;var overlap=0.0;val positions=mutableListOf<Double>()
             for((a,b) in incident.points.zipWithNext()) {
                 val len=hypot(b.x-a.x,b.y-a.y);length+=len
@@ -109,8 +110,11 @@ object TrafficPolicy {
             if(overlap<min(100.0,length*0.8)||positions.isEmpty())return@mapNotNull null
             val full=overlap>=length*0.8
             Hit(positions.min(),positions.max(),if(full)incident.delayMinutes?:0 else 0,
-                incident.congestion && (!full||incident.delayMinutes==null),incident.blocked,incident.title)
-        }.sortedBy {it.start}
+                incident.congestion && (!full||incident.delayMinutes==null),incident.blocked,incident.title,incident.id)
+        }
+    }
+    fun combine(all:List<Hit>):TrafficAssessment {
+        val hits=all.distinctBy {it.id}.sortedBy {it.start}
         // Never add overlapping reports, including duplicated reports from different feeds.
         var total=0;var end=-1.0;var group=0
         for(hit in hits) {

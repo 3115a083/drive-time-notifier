@@ -36,7 +36,15 @@ object TrafficScheduler {
                 if(id in s.deleted)return@update s
                 val old=s.drives.firstOrNull {it.id==id}
                 if(old?.polyline==route.encodedPolyline && old.departure==plan.departureMillis)return@update s
-                val d=WatchedDrive(id,origin=request.origin.take(4096),destination=request.destination.take(4096),
+                val pts=if(route.motorwaySpans.isEmpty()) emptyList() else de.drivetime.notifier.routing.PolylineDecoder.decode(route.encodedPolyline)
+                val seeds=buildSet {
+                    for(span in route.motorwaySpans) if(span.first>=0 && span.last<pts.size) for(i in span.first until span.last) {
+                        val a=pts[i];val b=pts[i+1]
+                        add(MotorwaySection(span.road,listOf(RoadPoint(a.latitude,a.longitude),RoadPoint(b.latitude,b.longitude))))
+                        if(size>=20000)break
+                    }
+                }.take(20000)
+                val d=WatchedDrive(id,sections=seeds,origin=request.origin.take(4096),destination=request.destination.take(4096),
                     departure=plan.departureMillis,arrival=request.arrivalMillis,baselineMinutes=(route.trafficDelaySeconds/60).toInt(),
                     bufferMinutes=plan.appliedBufferMinutes,polyline=route.encodedPolyline.takeIf {it.length<=200000}?:"",
                     enabled=old?.enabled?:true)
@@ -49,7 +57,7 @@ object TrafficScheduler {
     suspend fun configure(context:Context,enabled:Boolean?=null,lead:Int?=null,threshold:Int?=null) {
         require(lead==null||lead in 1..1440);require(threshold==null||threshold in 1..180)
         val state=TrafficStore(context).update {s->s.copy(enabled=enabled?:s.enabled,leadMinutes=lead?:s.leadMinutes,
-            thresholdMinutes=threshold?:s.thresholdMinutes,drives=s.drives.map {it.copy(revision=UUID.randomUUID().toString(),checkedAt=0,notified=false)})}
+            thresholdMinutes=threshold?:s.thresholdMinutes,drives=s.drives.map {it.copy(revision=UUID.randomUUID().toString(),checkedAt=0,notified=false,reports=emptyMap(),reportTime=0)})}
         if(!state.enabled)WorkManager.getInstance(context).cancelAllWorkByTag(TAG)
         state.drives.forEach {schedule(context,it,state);if(!state.enabled)TrafficNotifications.cancel(context,it.id)}
     }
@@ -57,10 +65,21 @@ object TrafficScheduler {
         val state=TrafficStore(context).update {s->s.copy(
             deleted=if(delete)(s.deleted+id).toList().takeLast(500).toSet() else s.deleted,
             drives=if(delete)s.drives.filterNot {it.id==id} else s.drives.map {
-                if(it.id==id)it.copy(enabled=enabled?:it.enabled,revision=UUID.randomUUID().toString(),checkedAt=0,notified=false) else it})}
+                if(it.id==id)it.copy(enabled=enabled?:it.enabled,revision=UUID.randomUUID().toString(),checkedAt=0,notified=false,reports=emptyMap(),reportTime=0) else it})}
         TrafficNotifications.cancel(context,id)
         val d=state.drives.firstOrNull {it.id==id}
         if(d==null)WorkManager.getInstance(context).cancelUniqueWork("traffic-$id") else schedule(context,d,state)
+    }
+    suspend fun retry(context:Context,id:String,revision:String) {
+        val store=TrafficStore(context)
+        val newRevision=UUID.randomUUID().toString()
+        val state=store.update {s->s.copy(drives=s.drives.map {d->
+            if(s.enabled && d.enabled && d.id==id && d.revision==revision && d.departure>System.currentTimeMillis())
+                d.copy(revision=newRevision,status="queued",checkedAt=0,
+                    prepared=d.prepared && d.sections.isNotEmpty(),nextPoint=if(d.sections.isEmpty() && d.prepared)0 else d.nextPoint)
+            else d
+        })}
+        state.drives.firstOrNull {it.id==id && it.revision==newRevision && state.enabled && it.enabled}?.let {schedule(context,it,state)}
     }
     suspend fun reconcile(context:Context) {
         val s=TrafficStore(context).flow.first()

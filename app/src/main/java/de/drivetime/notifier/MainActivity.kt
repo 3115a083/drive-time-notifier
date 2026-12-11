@@ -222,7 +222,8 @@ class MainActivity : ComponentActivity() {
                     },
                     actions = {
                         TrafficBell(settings.language, initialIntent.getBooleanExtra(TrafficNotifications.OPEN, false))
-                        IconButton(onClick = { showHistory = true }) {
+                        val history by remember(context) { RouteHistoryStore(context).flow }.collectAsState(initial=RouteHistoryState())
+                        if(history.ready && history.enabled) IconButton(onClick = { showHistory = true }) {
                             Icon(Icons.Outlined.History, contentDescription = tr(settings.language, "Search history", "Suchhistorie"))
                         }
                         IconButton(onClick = { historySettingsRequested = false; showSettings = !showSettings }) {
