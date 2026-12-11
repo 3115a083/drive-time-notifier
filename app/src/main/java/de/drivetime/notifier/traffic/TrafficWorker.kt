@@ -44,6 +44,7 @@ open class TrafficWorker(context:Context,params:WorkerParameters):CoroutineWorke
                 val known=d.sections.map {it.points}.toHashSet()
                 fun knownEdge(i:Int)=listOf(route[i],route[i+1]) in known
                 var failed=false
+                val batchStarted=android.os.SystemClock.elapsedRealtime()
                 while(start<points.lastIndex) {
                     if(active()==null)return Result.success()
                     val covered=knownEdge(start)
@@ -59,10 +60,22 @@ open class TrafficWorker(context:Context,params:WorkerParameters):CoroutineWorke
                             status=if(end<points.lastIndex)"identifying" else if(merged.isEmpty())"no_motorways" else "scheduled")
                     })
                     start=end
+                    if(start<points.lastIndex && android.os.SystemClock.elapsedRealtime()-batchStarted>90000) {
+                        val latest=active()?:return Result.success()
+                        if(latest.sections.isNotEmpty() && TrafficScheduler.due(latest.departure,state.leadMinutes,System.currentTimeMillis())==0L)break
+                        TrafficScheduler.afterPreparation(applicationContext,latest,state,0);return Result.success()
+                    }
                 }
                 d=active()?:return Result.success()
-                if(failed && (d.sections.isEmpty() || TrafficScheduler.due(d.departure,state.leadMinutes,System.currentTimeMillis())>1000))
-                    error("sections")
+                if(failed) {
+                    val delay=TrafficScheduler.due(d.departure,state.leadMinutes,System.currentTimeMillis())
+                    if(delay>1000 && !retryable()) {
+                        store.complete(id,revision,{it.copy(status="failed_retry",detail="sections")})
+                        TrafficScheduler.afterPreparation(applicationContext,d,state,delay)
+                        return Result.success()
+                    }
+                    if(d.sections.isEmpty() || delay>1000)error("sections")
+                }
             }
             if(d.sections.isEmpty())return Result.success()
             if(TrafficScheduler.due(d.departure,state.leadMinutes,System.currentTimeMillis())>1000) {

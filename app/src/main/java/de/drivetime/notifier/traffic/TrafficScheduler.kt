@@ -14,17 +14,17 @@ import java.util.concurrent.TimeUnit
 object TrafficScheduler {
     private const val TAG="motorway-checks"
     fun due(departure:Long,lead:Int,now:Long):Long=(departure-lead*60000L-now).coerceAtLeast(0)
-    private fun schedule(context:Context,d:WatchedDrive,s:TrafficState) {
+    private fun schedule(context:Context,d:WatchedDrive,s:TrafficState,followUp:Boolean=false,delayOverride:Long?=null) {
         val wm=WorkManager.getInstance(context)
         if(!s.enabled||!d.enabled||d.departure<=System.currentTimeMillis()||d.checkedAt>0) {
-            wm.cancelUniqueWork("traffic-${d.id}");return
+            if(!followUp)wm.cancelUniqueWork("traffic-${d.id}");return
         }
         val request=OneTimeWorkRequestBuilder<TrafficWorker>().addTag(TAG)
             .setInputData(workDataOf("id" to d.id,"revision" to d.revision))
-            .setInitialDelay(if(d.prepared)due(d.departure,s.leadMinutes,System.currentTimeMillis()) else 0,TimeUnit.MILLISECONDS)
+            .setInitialDelay(delayOverride ?: (if(d.prepared)due(d.departure,s.leadMinutes,System.currentTimeMillis()) else 0),TimeUnit.MILLISECONDS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build()
-        wm.enqueueUniqueWork("traffic-${d.id}",ExistingWorkPolicy.REPLACE,request)
+        wm.enqueueUniqueWork("traffic-${d.id}",if(followUp)ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE,request)
     }
     suspend fun record(context:Context,request:RouteRequest,route:RouteEstimate,plan:DrivePlan) = withContext(Dispatchers.IO) {
         try {
@@ -85,5 +85,5 @@ object TrafficScheduler {
         val s=TrafficStore(context).flow.first()
         if(!s.error)s.drives.forEach {schedule(context,it,s)}
     }
-    fun afterPreparation(context:Context,d:WatchedDrive,s:TrafficState) = schedule(context,d,s)
+    fun afterPreparation(context:Context,d:WatchedDrive,s:TrafficState,delay:Long?=null) = schedule(context,d,s,followUp=true,delayOverride=delay)
 }

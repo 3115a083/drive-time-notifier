@@ -13,6 +13,23 @@ import org.junit.Assert.*
 
 class TrafficUiTest {
     @get:Rule val compose=createComposeRule()
+    @Test fun failedSectionLookupCanBeRetriedWithoutLosingCheckpoint() {
+        val c=InstrumentationRegistry.getInstrumentation().targetContext
+        val store=TrafficStore(c)
+        val now=System.currentTimeMillis()
+        val d=WatchedDrive("retry-ui",origin="Start",destination="Ziel",departure=now+3600000,
+            arrival=now+7200000,baselineMinutes=0,bufferMinutes=0,polyline="",nextPoint=255,status="failed",detail="sections")
+        runBlocking {store.update {TrafficState(enabled=true,drives=listOf(d),ready=true)}}
+        try {
+            compose.setContent {MaterialTheme {TrafficBell(AppLanguage.GERMAN,openInitially=true)}}
+            compose.waitUntil(10000) {compose.onAllNodesWithText("Abschnittssuche wiederholen").fetchSemanticsNodes().isNotEmpty()}
+            compose.onNodeWithText("Abschnittssuche wiederholen").performClick()
+            compose.waitUntil(10000) {runBlocking {store.flow.first().drives.single().revision!=d.revision}}
+            val latest=runBlocking {store.flow.first().drives.single()}
+            assertEquals(255,latest.nextPoint)
+            assertEquals(d.id,latest.id)
+        }finally {runBlocking {TrafficScheduler.change(c,d.id,delete=true);store.update {TrafficState(ready=true)}}}
+    }
     @Test fun testerPostsMarkedAndroidNotificationWithoutAddingWatchedTrip() {
         val instrumentation=InstrumentationRegistry.getInstrumentation()
         val c=instrumentation.targetContext
