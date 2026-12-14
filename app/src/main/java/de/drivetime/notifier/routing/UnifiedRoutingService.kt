@@ -83,7 +83,7 @@ class UnifiedRoutingService(
         }
         ServiceMonitor.record(settings.routingProvider.id, fingerprint, true, (System.nanoTime()-started)/1_000_000, at)
         diagnostics.success()
-        estimate
+        estimate.copy(providerId=settings.routingProvider.id)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             diagnostics.failure(cancelled)
             throw cancelled
@@ -264,8 +264,7 @@ class UnifiedRoutingService(
     private fun google(oLat: Double, oLon: Double, dLat: Double, dLon: Double, arrival: Long): RouteEstimate {
         val key = keyStore.read(RoutingProvider.GOOGLE).orEmpty()
         require(key.isNotBlank()) { "Google Routes API key is missing." }
-        budget.consume(RoutingProvider.GOOGLE, settings.providerCaps.google, settings.providerLimitPeriods.google, 2)
-
+        budget.consume(RoutingProvider.GOOGLE, settings.providerCaps.google, settings.providerLimitPeriods.google)
         fun compute(departureMillis: Long): RouteEstimate {
             val body = JSONObject().apply {
                 put("origin", waypoint(oLat, oLon))
@@ -300,6 +299,7 @@ class UnifiedRoutingService(
         }
 
         val first = compute((arrival - 30 * 60_000L).coerceAtLeast(System.currentTimeMillis()))
+        budget.consume(RoutingProvider.GOOGLE, settings.providerCaps.google, settings.providerLimitPeriods.google)
         return compute((arrival - first.durationSeconds * 1000L).coerceAtLeast(System.currentTimeMillis()))
     }
 
@@ -321,12 +321,14 @@ class UnifiedRoutingService(
             val sections = JSONObject(body).getJSONArray("routes").getJSONObject(0).getJSONArray("sections")
             var duration = 0L
             var baseDuration = 0L
+            var typical:Long? = 0L
             var distance = 0L
             val points = mutableListOf<GeoPoint>()
             for (i in 0 until sections.length()) {
                 val section = sections.getJSONObject(i)
                 val summary = section.getJSONObject("summary")
                 duration += summary.getLong("duration")
+                typical = typical?.let { sum -> summary.optLong("typicalDuration",-1).takeIf { it>0 }?.plus(sum) }
                 baseDuration += summary.optLong("baseDuration", summary.getLong("duration"))
                 distance += summary.getLong("length")
                 val decoded = FlexiblePolylineDecoder.decode(section.getString("polyline"))
@@ -334,11 +336,8 @@ class UnifiedRoutingService(
             }
             RouteEstimate(
                 duration,
-                baseDuration.coerceAtLeast(1),
-                distance,
-                PolylineEncoder.encode(points),
-                null,
-                oLat, oLon, dLat, dLon
+                baseDuration.coerceAtLeast(1), distance, PolylineEncoder.encode(points), null,
+                oLat, oLon, dLat, dLon, typicalSeconds=typical
             )
         }
     }
@@ -379,10 +378,10 @@ class UnifiedRoutingService(
             RouteEstimate(
                 duration,
                 static,
-                summary.getLong("lengthInMeters"),
-                PolylineEncoder.encode(points),
-                null,
-                oLat, oLon, dLat, dLon
+                summary.getLong("lengthInMeters"), PolylineEncoder.encode(points), null,
+                oLat, oLon, dLat, dLon,
+                typicalSeconds=summary.optLong("historicTrafficTravelTimeInSeconds",-1).takeIf {it>0},
+                reportedLiveSeconds=summary.optLong("liveTrafficIncidentsTravelTimeInSeconds",-1).takeIf {it>0}
             )
         }
     }

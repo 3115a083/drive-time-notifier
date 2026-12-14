@@ -376,7 +376,7 @@ class MainActivity : ComponentActivity() {
                             route,
                             pois,
                             chargingNavigation,
-                            DynamicArrivalBuffer.extraMinutes(settings, route.durationSeconds, route.trafficDelaySeconds)
+                            DynamicArrivalBuffer.extraMinutes(settings,route)
                                 .takeIf { settings.dynamicBufferEnabled }
                         )
                         IcsExporter(context).writeToUri(
@@ -455,11 +455,7 @@ class MainActivity : ComponentActivity() {
             walkingDurationSeconds: Long,
             duplicate: Boolean
         ) {
-            val effectiveBufferMinutes = DynamicArrivalBuffer.totalMinutes(
-                settings,
-                route.durationSeconds,
-                route.trafficDelaySeconds
-            )
+            val effectiveBufferMinutes = DynamicArrivalBuffer.totalMinutes(settings,route)
             val plan = DrivePlanner.plan(
                 effectiveArrivalMillis,
                 route.durationSeconds,
@@ -999,7 +995,7 @@ class MainActivity : ComponentActivity() {
                                         route,
                                         pois,
                                         chargingNavigation,
-                                        DynamicArrivalBuffer.extraMinutes(settings, route.durationSeconds, route.trafficDelaySeconds)
+                                        DynamicArrivalBuffer.extraMinutes(settings,route)
                                             .takeIf { settings.dynamicBufferEnabled }
                                     )
                                     val uri = IcsExporter(context).create(
@@ -1053,7 +1049,7 @@ class MainActivity : ComponentActivity() {
                                         route,
                                         pois,
                                         chargingNavigation,
-                                        DynamicArrivalBuffer.extraMinutes(settings, route.durationSeconds, route.trafficDelaySeconds)
+                                        DynamicArrivalBuffer.extraMinutes(settings,route)
                                             .takeIf { settings.dynamicBufferEnabled }
                                     )
                                     val description = driveIdentityKey.takeIf { it.isNotBlank() }
@@ -1356,11 +1352,7 @@ class MainActivity : ComponentActivity() {
             }
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                val dynamicBufferMinutes = DynamicArrivalBuffer.extraMinutes(
-                    settings,
-                    route.durationSeconds,
-                    route.trafficDelaySeconds
-                )
+                val dynamicBufferMinutes = DynamicArrivalBuffer.extraMinutes(settings,route)
                 MetricTile(
                     if (settings.dynamicBufferEnabled) tr(settings.language, "incl. buffer", "inkl. Puffer")
                     else tr(settings.language, "Possible delay", "Mögliche Verzögerung"),
@@ -1370,6 +1362,7 @@ class MainActivity : ComponentActivity() {
                 )
                 MetricTile(tr(settings.language, "Departure", "Abfahrt"), formatClock(departureMillis), Modifier.weight(1f))
             }
+            de.drivetime.notifier.traffic.ForecastSummary(route,settings.language,settings.bufferMinutes)
             if (settings.showChargingStations) {
                 Text(
                     tr(

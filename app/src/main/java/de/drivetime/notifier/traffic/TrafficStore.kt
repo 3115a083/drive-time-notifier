@@ -17,7 +17,8 @@ data class WatchedDrive(val id:String,val revision:String=UUID.randomUUID().toSt
     val departure:Long,val arrival:Long,val baselineMinutes:Int,val bufferMinutes:Int,val polyline:String,
     val enabled:Boolean=true,val sections:List<MotorwaySection> = emptyList(),val prepared:Boolean=false,
     val checkedAt:Long=0,val status:String="queued",val detail:String="",val notified:Boolean=false,
-    val nextPoint:Int=0,val reports:Map<String,List<TrafficPolicy.Hit>> = emptyMap(),val reportTime:Long=0,val leadOverride:Int?=null,val classified:List<IntRange> = emptyList())
+    val nextPoint:Int=0,val reports:Map<String,List<TrafficPolicy.Hit>> = emptyMap(),val reportTime:Long=0,val leadOverride:Int?=null,val classified:List<IntRange> = emptyList(),
+    val provider:String?=null,val personal:Int?=null)
 data class TrafficState(val enabled:Boolean=false,val leadMinutes:Int=60,val thresholdMinutes:Int=10,
     val drives:List<WatchedDrive> = emptyList(),val deleted:Set<String> = emptySet(),val ready:Boolean=false,val error:Boolean=false)
 
@@ -26,7 +27,7 @@ object TrafficCodec {
         .put("threshold",s.thresholdMinutes).put("deleted",JSONArray(s.deleted.toList())).put("drives",JSONArray(s.drives.map {d->
             JSONObject().put("id",d.id).put("revision",d.revision).put("origin",d.origin).put("destination",d.destination)
                 .put("departure",d.departure).put("arrival",d.arrival).put("baseline",d.baselineMinutes).put("buffer",d.bufferMinutes)
-                .put("polyline",d.polyline).put("enabled",d.enabled).put("prepared",d.prepared).put("checked",d.checkedAt)
+                .put("provider",d.provider).put("personal",d.personal).put("polyline",d.polyline).put("enabled",d.enabled).put("prepared",d.prepared).put("checked",d.checkedAt)
                 .put("status",d.status).put("detail",d.detail).put("notified",d.notified)
                 .put("classified",JSONArray(d.classified.map {JSONArray(listOf(it.first,it.last))})).put("leadOverride",d.leadOverride).put("nextPoint",d.nextPoint).put("reportTime",d.reportTime)
                 .put("reports",JSONObject().apply {d.reports.forEach {(road,hits)->put(road,JSONArray(hits.map {h->
@@ -52,7 +53,8 @@ object TrafficCodec {
                         TrafficPolicy.Hit(h.getDouble(0),h.getDouble(1),h.getInt(2),h.getBoolean(3),h.getBoolean(4),h.getString(5),h.getString(6))
                     }
                 }}?:emptyMap(),d.optLong("reportTime"),d.optInt("leadOverride").takeIf {it in 1..1440},
-                d.optJSONArray("classified")?.let {r->(0 until r.length()).mapNotNull {i->val a=r.getJSONArray(i);val f=a.getInt(0);val l=a.getInt(1);if(f in 0..11999 && l in f..11999) f..l else null}}?:emptyList())
+                d.optJSONArray("classified")?.let {r->(0 until r.length()).mapNotNull {i->val a=r.getJSONArray(i);val f=a.getInt(0);val l=a.getInt(1);if(f in 0..11999 && l in f..11999) f..l else null}}?:emptyList(),
+                if(d.isNull("provider"))null else d.getString("provider"),d.optInt("personal",-1).takeIf {it>=0})
         }
         val deleted=o.optJSONArray("deleted")?:JSONArray()
         return TrafficState(o.getBoolean("enabled"),o.getInt("lead").coerceIn(1,1440),o.getInt("threshold").coerceIn(1,180),

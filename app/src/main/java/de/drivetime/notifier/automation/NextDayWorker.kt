@@ -136,11 +136,7 @@ class NextDayWorker(
             val plan = DrivePlanner.plan(
                 destinationStartMillis = enriched.effectiveDestinationStartMillis,
                 routeDurationSeconds = estimate.durationSeconds,
-                requestedBufferMinutes = DynamicArrivalBuffer.totalMinutes(
-                    settings,
-                    estimate.durationSeconds,
-                    estimate.trafficDelaySeconds
-                ),
+                requestedBufferMinutes = DynamicArrivalBuffer.totalMinutes(settings,estimate),
                 previousEventEndMillis = previousEnd
             )
             de.drivetime.notifier.traffic.TrafficScheduler.record(applicationContext, request, estimate, plan)
@@ -159,7 +155,7 @@ class NextDayWorker(
                     estimate,
                     pois,
                     enriched.navigation,
-                    DynamicArrivalBuffer.extraMinutes(settings, estimate.durationSeconds, estimate.trafficDelaySeconds)
+                    DynamicArrivalBuffer.extraMinutes(settings,estimate)
                         .takeIf { settings.dynamicBufferEnabled }
                 ),
                 identityKey

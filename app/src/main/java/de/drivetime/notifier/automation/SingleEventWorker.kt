@@ -83,7 +83,7 @@ class SingleEventWorker(
             val plan = DrivePlanner.plan(
                 enriched.effectiveDestinationStartMillis,
                 route.durationSeconds,
-                DynamicArrivalBuffer.totalMinutes(settings, route.durationSeconds, route.trafficDelaySeconds),
+                DynamicArrivalBuffer.totalMinutes(settings,route),
                 previousEnd
             )
             de.drivetime.notifier.traffic.TrafficScheduler.record(applicationContext, request, route, plan)
@@ -104,7 +104,7 @@ class SingleEventWorker(
                     route,
                     pois,
                     enriched.navigation,
-                    DynamicArrivalBuffer.extraMinutes(settings, route.durationSeconds, route.trafficDelaySeconds)
+                    DynamicArrivalBuffer.extraMinutes(settings,route)
                         .takeIf { settings.dynamicBufferEnabled }
                 ),
                 identityKey

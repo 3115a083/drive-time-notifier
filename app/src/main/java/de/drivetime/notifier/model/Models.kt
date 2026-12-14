@@ -25,12 +25,16 @@ data class RouteEstimate(
     val destinationLongitude: Double? = null,
     val providerId: String? = null,
     val motorwaySpans: List<MotorwaySpan> = emptyList(),
-    val classifiedNonMotorway:List<IntRange> = emptyList()
+    val classifiedNonMotorway:List<IntRange> = emptyList(),
+    val typicalSeconds:Long?=null,
+    val reportedLiveSeconds:Long?=null,
+    val forecast:de.drivetime.notifier.traffic.Forecast?=null,
+    val forecastRequested:Boolean=false
 ) {
     val trafficDelaySeconds: Long get() = (durationSeconds - staticDurationSeconds).coerceAtLeast(0)
-    val trafficProbabilityPercent: Int
-        get() = if (staticDurationSeconds <= 0) 0
-        else ((trafficDelaySeconds.toDouble() / staticDurationSeconds) * 100.0).toInt().coerceIn(0, 100)
+    val relativeExtensionPercent: Int?
+        get() = if (staticDurationSeconds <= 0) null
+        else ((trafficDelaySeconds.toDouble() / staticDurationSeconds) * 100.0).toInt()
 }
 
 data class DrivePlan(

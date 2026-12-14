@@ -30,6 +30,7 @@ object TrafficScheduler {
         try {
             if(plan.departureMillis<=System.currentTimeMillis())return@withContext
             val store=TrafficStore(context)
+            val personalBuffer=de.drivetime.notifier.data.SettingsStore(context).flow.first().bufferMinutes
             val state=store.update {s->
                 if(!s.enabled)return@update s
                 val id=UUID.nameUUIDFromBytes("${request.origin}\u0000${request.destination}\u0000${request.arrivalMillis}".toByteArray()).toString()
@@ -44,7 +45,7 @@ object TrafficScheduler {
                         if(size>=20000)break
                     }
                 }.take(20000)
-                val d=WatchedDrive(id,sections=seeds,classified=route.classifiedNonMotorway,origin=request.origin.take(4096),destination=request.destination.take(4096),
+                val d=WatchedDrive(id,provider=route.providerId,personal=minOf(plan.appliedBufferMinutes,personalBuffer),sections=seeds,classified=route.classifiedNonMotorway,origin=request.origin.take(4096),destination=request.destination.take(4096),
                     departure=plan.departureMillis,arrival=request.arrivalMillis,baselineMinutes=(route.trafficDelaySeconds/60).toInt(),
                     bufferMinutes=plan.appliedBufferMinutes,polyline=route.encodedPolyline.takeIf {it.length<=200000}?:"",
                     enabled=old?.enabled?:true,leadOverride=old?.leadOverride)

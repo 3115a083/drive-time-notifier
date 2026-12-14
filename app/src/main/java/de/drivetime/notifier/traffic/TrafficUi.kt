@@ -54,8 +54,9 @@ fun TrafficPreferences(language:AppLanguage) {
         }
     }
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        TrafficSources(language)
         Row(verticalAlignment=Alignment.CenterVertically) {
-            Text(tr(language,"Check motorways before departure","Autobahnen vor Abfahrt prüfen"),Modifier.weight(1f))
+            Text(tr(language,"Live route monitoring before departure","Live-Streckenprüfung vor Abfahrt"),Modifier.weight(1f))
             Switch(checked=state.enabled,enabled=state.ready&&!state.error,onCheckedChange={
                 save(enabled=it)
                 if(it&&Build.VERSION.SDK_INT>=33)permission.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -100,11 +101,12 @@ fun TrafficBell(language:AppLanguage,openInitially:Boolean=false,initialDrive:St
 private fun checkTime(d:WatchedDrive,s:TrafficState)=d.departure-(d.leadOverride?:s.leadMinutes)*60000L
 private fun statusLevel(d:WatchedDrive)=when(d.status){
     "failed"->2
-    "checked","warning","scheduled"->if(d.prepared)0 else 1
+    "checked","warning"->0
+    "scheduled"->if(d.prepared)0 else 1
     else->1
 }
 private fun stageText(d:WatchedDrive,l:AppLanguage):String = when(d.status) {
-    "checked"->tr(l,"Checked: no significant matching report.","Geprüft: keine erhebliche passende Meldung.")
+    "checked"->d.detail+tr(l,"Checked: no significant matching report.","Geprüft: keine erhebliche passende Meldung.")
     "warning","partial","partial_retry"->d.detail
     "failed","failed_retry"->when(d.detail){
         "geometry"->tr(l,"No usable route geometry. Recalculate this journey.","Keine nutzbare Streckengeometrie. Fahrt neu berechnen.")
