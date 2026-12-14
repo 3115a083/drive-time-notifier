@@ -1,5 +1,6 @@
 package de.drivetime.notifier
 
+import de.drivetime.notifier.traffic.*
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -97,8 +98,11 @@ private enum class ParkingFeeStatus { FREE, PAID, UNKNOWN }
 
 @OptIn(ExperimentalMaterial3Api::class)
 class MainActivity : ComponentActivity() {
+    private var trafficRecalculationAuthorized = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        trafficRecalculationAuthorized = TrafficRecalculationGate.consume(intent.getStringExtra("traffic_recalculation_token"))
         if (intent.action == AutomationReceiver.ACTION_PROCESS_NEXT_DAY || intent.action == ACTION_NEXT_DRIVE) {
             // Exported activities cannot authenticate an external caller. Require a user gesture
             // before launching work which can write calendar entries or consume API quota.
@@ -217,7 +221,9 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     actions = {
-                        IconButton(onClick = { showHistory = true }) {
+                        TrafficBell(settings.language, initialIntent.getBooleanExtra(TrafficNotifications.OPEN, false),initialIntent.getStringExtra("traffic_drive_id"))
+                        val history by remember(context) { RouteHistoryStore(context).flow }.collectAsState(initial=RouteHistoryState())
+                        if(history.ready && history.enabled) IconButton(onClick = { showHistory = true }) {
                             Icon(Icons.Outlined.History, contentDescription = tr(settings.language, "Search history", "Suchhistorie"))
                         }
                         IconButton(onClick = { historySettingsRequested = false; showSettings = !showSettings }) {
@@ -251,10 +257,12 @@ class MainActivity : ComponentActivity() {
             } else {
                 PlannerScreen(
                     modifier = Modifier.padding(padding),
-                    settings = if (initialIntent.hasExtra("share_buffer_minutes")) settings.copy(
+                    settings = (if (initialIntent.hasExtra("share_buffer_minutes")) settings.copy(
                         bufferMinutes = initialIntent.getIntExtra("share_buffer_minutes", settings.bufferMinutes).coerceIn(0, 180),
                         dynamicBufferEnabled = false
-                    ) else settings,
+                    ) else settings).let { current ->
+                        if (trafficRecalculationAuthorized) current.withRoutingOrder(current.routingOrder().filter { it.trafficAware }.ifEmpty { listOf(RoutingProvider.GOOGLE) }) else current
+                    },
                     keyStore = keyStore,
                     calendarRepo = calendarRepo,
                     initialIntent = initialIntent,
@@ -348,7 +356,7 @@ class MainActivity : ComponentActivity() {
         var calendarNames by remember { mutableStateOf<Map<Long, String>>(emptyMap()) }
         var eventPickerRefreshing by remember { mutableStateOf(false) }
         var nextDriveShortcutHandled by rememberSaveable { mutableStateOf(false) }
-        var shortcutCalculatePending by remember { mutableStateOf(false) }
+        var shortcutCalculatePending by rememberSaveable { mutableStateOf(trafficRecalculationAuthorized) }
 
         val saveIcsLauncher = rememberLauncherForActivityResult(
             ActivityResultContracts.CreateDocument("text/calendar")
@@ -368,7 +376,7 @@ class MainActivity : ComponentActivity() {
                             route,
                             pois,
                             chargingNavigation,
-                            DynamicArrivalBuffer.extraMinutes(settings, route.durationSeconds, route.trafficDelaySeconds)
+                            DynamicArrivalBuffer.extraMinutes(settings,route)
                                 .takeIf { settings.dynamicBufferEnabled }
                         )
                         IcsExporter(context).writeToUri(
@@ -447,11 +455,7 @@ class MainActivity : ComponentActivity() {
             walkingDurationSeconds: Long,
             duplicate: Boolean
         ) {
-            val effectiveBufferMinutes = DynamicArrivalBuffer.totalMinutes(
-                settings,
-                route.durationSeconds,
-                route.trafficDelaySeconds
-            )
+            val effectiveBufferMinutes = DynamicArrivalBuffer.totalMinutes(settings,route)
             val plan = DrivePlanner.plan(
                 effectiveArrivalMillis,
                 route.durationSeconds,
@@ -474,6 +478,7 @@ class MainActivity : ComponentActivity() {
             val request = activeRequest
             if (request != null) {
                 val id = activeHistoryEntry?.id ?: java.util.UUID.randomUUID().toString()
+                TrafficScheduler.record(context, request, route, plan,settings.bufferMinutes)
                 activeHistoryEntry = historyStore.recordSafely(context) {
                     RouteHistoryEntry.create(id, calculationRevision, HistoryTrigger.MANUAL, request, route, plan, walkingDurationSeconds)
                 }
@@ -514,7 +519,7 @@ class MainActivity : ComponentActivity() {
                 if (settings.chargingUseBNetzA) registryLoad = PoiLoadStatus(PoiLoadPhase.FAILED, detail = it.message.orEmpty())
                 return
             }
-            val unavailable=result.chargingUnavailable ?: result.unavailable
+            val unavailable=(result.chargingUnavailable ?: result.unavailable) || result.autobahnUnavailable
             val chargingPois = result.pois.filter { it.kind == RoutePoi.Kind.CHARGING_STATION }
             pois = pois.filterNot { it.kind == RoutePoi.Kind.CHARGING_STATION } + chargingPois
             chargingLoad = PoiLoadStatus(
@@ -522,8 +527,8 @@ class MainActivity : ComponentActivity() {
                 count = chargingPois.size,
                 detail = if (unavailable) tr(
                     settings.language,
-                    "OpenStreetMap is unavailable or only partial.",
-                    "OpenStreetMap ist nicht erreichbar oder nur teilweise verfügbar."
+                    "One of the selected charging sources is unavailable or only partial.",
+                    "Eine der gewählten Ladepunktquellen ist nicht erreichbar oder nur teilweise verfügbar."
                 ) else ""
             )
             if (settings.chargingUseBNetzA) {
@@ -680,7 +685,7 @@ class MainActivity : ComponentActivity() {
         }.onFailure {
             if (it is kotlinx.coroutines.CancellationException) throw it
             if (generation != calculationGeneration) return@onFailure
-            error = it.message ?: tr(settings.language, "Route calculation failed.", "Routenberechnung fehlgeschlagen.")
+            error = (it as? RouteFailure)?.description(settings.language) ?: it.message ?: tr(settings.language, "Route calculation failed.", "Routenberechnung fehlgeschlagen.")
             loading = false
         }
                 val calculation = result.getOrNull() ?: return@launch
@@ -990,7 +995,7 @@ class MainActivity : ComponentActivity() {
                                         route,
                                         pois,
                                         chargingNavigation,
-                                        DynamicArrivalBuffer.extraMinutes(settings, route.durationSeconds, route.trafficDelaySeconds)
+                                        DynamicArrivalBuffer.extraMinutes(settings,route)
                                             .takeIf { settings.dynamicBufferEnabled }
                                     )
                                     val uri = IcsExporter(context).create(
@@ -1044,7 +1049,7 @@ class MainActivity : ComponentActivity() {
                                         route,
                                         pois,
                                         chargingNavigation,
-                                        DynamicArrivalBuffer.extraMinutes(settings, route.durationSeconds, route.trafficDelaySeconds)
+                                        DynamicArrivalBuffer.extraMinutes(settings,route)
                                             .takeIf { settings.dynamicBufferEnabled }
                                     )
                                     val description = driveIdentityKey.takeIf { it.isNotBlank() }
@@ -1347,11 +1352,7 @@ class MainActivity : ComponentActivity() {
             }
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                val dynamicBufferMinutes = DynamicArrivalBuffer.extraMinutes(
-                    settings,
-                    route.durationSeconds,
-                    route.trafficDelaySeconds
-                )
+                val dynamicBufferMinutes = DynamicArrivalBuffer.extraMinutes(settings,route)
                 MetricTile(
                     if (settings.dynamicBufferEnabled) tr(settings.language, "incl. buffer", "inkl. Puffer")
                     else tr(settings.language, "Possible delay", "Mögliche Verzögerung"),
@@ -1361,6 +1362,7 @@ class MainActivity : ComponentActivity() {
                 )
                 MetricTile(tr(settings.language, "Departure", "Abfahrt"), formatClock(departureMillis), Modifier.weight(1f))
             }
+            de.drivetime.notifier.traffic.ForecastSummary(route,settings.language,settings.bufferMinutes)
             if (settings.showChargingStations) {
                 Text(
                     tr(
@@ -1502,6 +1504,7 @@ class MainActivity : ComponentActivity() {
             add(
                 tr(language, "Source", "Quelle") to poi.sources.joinToString(", ") {
                     when (it) {
+                        RoutePoiSource.AUTOBAHN -> "Autobahn GmbH"
                         RoutePoiSource.OSM -> "OpenStreetMap / Overpass"
                         RoutePoiSource.BUNDESNETZAGENTUR -> tr(language, "Federal Network Agency", "Bundesnetzagentur")
                     }
@@ -2220,6 +2223,10 @@ class MainActivity : ComponentActivity() {
                                 tr(settings.language, "Show other providers as well", "Andere Anbieter ebenfalls anzeigen"),
                                 settings.chargingShowOtherOperators
                             ) { onChange(settings.copy(chargingShowOtherOperators = it)) }
+                            SettingSwitch(tr(settings.language,"Add Autobahn GmbH charging stations","Ladepunkte der Autobahn GmbH ergänzen"),settings.chargingUseAutobahn) {
+                                onChange(settings.copy(chargingUseAutobahn=it))
+                            }
+                            Text(tr(settings.language,"Optional additional motorway locations near the destination. No live occupancy. Motorway access can require a detour.","Optionale zusätzliche Autobahnstandorte im Zielradius. Keine Live-Belegung. Die Zufahrt kann einen Umweg erfordern."),style=MaterialTheme.typography.bodySmall)
                             SettingSwitch(
                                 tr(settings.language, "Enrich with Bundesnetzagentur registry data", "Mit Bundesnetzagentur-Daten abgleichen"),
                                 settings.chargingUseBNetzA
@@ -2303,6 +2310,9 @@ class MainActivity : ComponentActivity() {
             }
             SettingsCard(title=tr(settings.language,"Address and map data services","Adress- und Kartendienste"),icon=Icons.Outlined.Map) {
                 MapServiceLists(settings,onChange)
+            }
+            SettingsCard(title=tr(settings.language,"Traffic data","Verkehrsdaten"),icon=Icons.Outlined.Notifications) {
+                TrafficPreferences(settings.language)
             }
             Box(Modifier.fillMaxWidth().bringIntoViewRequester(historyRequester)) {
                 SettingsCard(title=tr(settings.language,"Search history","Suchhistorie"),icon=Icons.Outlined.History) {
@@ -2445,6 +2455,7 @@ class MainActivity : ComponentActivity() {
                     title = tr(settings.language, "Network debug", "Netzwerk-Debug"),
                     icon = Icons.Outlined.BugReport
                 ) {
+                    TrafficTester(settings.language)
                     Text(
                         tr(
                             settings.language,

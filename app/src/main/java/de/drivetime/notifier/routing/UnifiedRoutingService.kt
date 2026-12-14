@@ -40,12 +40,21 @@ class UnifiedRoutingService(
         .connectTimeout(minOf(timeoutSeconds, 8L), TimeUnit.SECONDS)
         .readTimeout(timeoutSeconds, TimeUnit.SECONDS)
         .callTimeout(timeoutSeconds, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(true)
+        .retryOnConnectionFailure(false)
+        .addInterceptor { chain ->
+            val provider=settings.routingProvider
+            budget.consume(provider,settings.providerCaps.forProvider(provider),settings.providerLimitPeriods.forProvider(provider))
+            chain.proceed(chain.request()).also { response ->
+                if(response.code==429)budget.cooldown(provider.id,
+                    if(provider==RoutingProvider.GOOGLE)"routes_pro" else "routing",
+                    response.header("Retry-After")?.toLongOrNull()?:60)
+            }
+        }
         .build()
 
 
     override suspend fun route(request: RouteRequest): RouteEstimate = withContext(Dispatchers.IO) {
-        val geocoder = PhotonSearchService(settings.photonBaseUrl, context.packageName, settings.photonEndpoints)
+        val geocoder = PhotonSearchService(settings.photonBaseUrl, context.packageName, settings.photonEndpoints, fallbackLookup = { PlatformAddressLookup.find(context.applicationContext,it) })
         val origin = geocoder.geocode(request.origin)
         val destination = geocoder.geocode(request.destination)
         routeResolved(
@@ -83,7 +92,7 @@ class UnifiedRoutingService(
         }
         ServiceMonitor.record(settings.routingProvider.id, fingerprint, true, (System.nanoTime()-started)/1_000_000, at)
         diagnostics.success()
-        estimate
+        estimate.copy(providerId=settings.routingProvider.id)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             diagnostics.failure(cancelled)
             throw cancelled
@@ -107,7 +116,6 @@ class UnifiedRoutingService(
     }
 
     private fun valhalla(oLat: Double, oLon: Double, dLat: Double, dLon: Double, arrival: Long): RouteEstimate {
-        budget.consume(RoutingProvider.VALHALLA, settings.providerCaps.valhalla, settings.providerLimitPeriods.valhalla)
         val base = settings.valhallaBaseUrl.toHttpUrl()
         val body = JSONObject().apply {
             put("locations", JSONArray().apply {
@@ -134,8 +142,25 @@ class UnifiedRoutingService(
             val summary = trip.getJSONObject("summary")
             val legs = trip.getJSONArray("legs")
             val points = mutableListOf<GeoPoint>()
+            val spans=mutableListOf<de.drivetime.notifier.model.MotorwaySpan>()
+            val classified=mutableListOf<IntRange>()
             for (i in 0 until legs.length()) {
                 val decoded = PolylineDecoder.decode(legs.getJSONObject(i).getString("shape"), 6)
+                val offset=(points.size-1).coerceAtLeast(0)
+                val maneuvers=legs.getJSONObject(i).optJSONArray("maneuvers")
+                for(j in 0 until (maneuvers?.length()?:0)) {
+                    val m=maneuvers!!.optJSONObject(j)?:continue
+                    val names=m.optJSONArray("street_names")?:continue
+                    val first=m.optInt("begin_shape_index",-1);val last=m.optInt("end_shape_index",-1)
+                    if(first !in decoded.indices || last !in decoded.indices || last<=first)continue
+                    val refs=(0 until names.length()).map {names.optString(it).replace(" ","")}
+                    if(refs.none {it.matches(Regex("A[1-9][0-9]{0,2}"))} && refs.any {it.matches(Regex("(?:B|K|L|St)[1-9][0-9]{0,4}[a-z]?"))})
+                        classified+=(offset+first until offset+last)
+                    for(k in 0 until names.length()) {
+                        val road=names.optString(k).replace(" ","")
+                        if(road.matches(Regex("A[1-9][0-9]{0,2}"))) spans+=de.drivetime.notifier.model.MotorwaySpan(road,offset+first,offset+last)
+                    }
+                }
                 if (points.isNotEmpty() && decoded.isNotEmpty()) points += decoded.drop(1) else points += decoded
             }
             require(points.size >= 2) { "Valhalla returned no route geometry." }
@@ -144,6 +169,7 @@ class UnifiedRoutingService(
                 staticDurationSeconds = summary.getDouble("time").toLong(),
                 distanceMeters = (summary.getDouble("length") * 1000.0).toLong(),
                 encodedPolyline = PolylineEncoder.encode(points),
+                motorwaySpans=spans,classifiedNonMotorway=classified,
                 warning = "Valhalla public routing is free/fair-use and does not include a guaranteed live-traffic feed.",
                 originLatitude = oLat,
                 originLongitude = oLon,
@@ -156,7 +182,6 @@ class UnifiedRoutingService(
     private fun openRouteService(oLat: Double, oLon: Double, dLat: Double, dLon: Double): RouteEstimate {
         val key = keyStore.read(RoutingProvider.OPENROUTESERVICE).orEmpty()
         require(key.isNotBlank()) { "openrouteservice API key is missing." }
-        budget.consume(RoutingProvider.OPENROUTESERVICE, settings.providerCaps.openRouteService, settings.providerLimitPeriods.openRouteService)
         val body = JSONObject().put("coordinates", JSONArray().apply {
             put(JSONArray().put(oLon).put(oLat))
             put(JSONArray().put(dLon).put(dLat))
@@ -191,7 +216,6 @@ class UnifiedRoutingService(
     }
 
     private fun osrm(oLat: Double, oLon: Double, dLat: Double, dLon: Double): RouteEstimate {
-        budget.consume(RoutingProvider.OSRM, settings.providerCaps.osrm, settings.providerLimitPeriods.osrm)
         val base = settings.osrmBaseUrl.trimEnd('/')
         val url = "$base/route/v1/driving/$oLon,$oLat;$dLon,$dLat".toHttpUrl().newBuilder()
             .addQueryParameter("overview", "full")
@@ -218,7 +242,6 @@ class UnifiedRoutingService(
     private fun graphHopper(oLat: Double, oLon: Double, dLat: Double, dLon: Double): RouteEstimate {
         val key = keyStore.read(RoutingProvider.GRAPHHOPPER).orEmpty()
         require(key.isNotBlank()) { "GraphHopper API key is missing." }
-        budget.consume(RoutingProvider.GRAPHHOPPER, settings.providerCaps.graphHopper, settings.providerLimitPeriods.graphHopper)
         val url = okhttp3.HttpUrl.Builder().scheme("https").host("graphhopper.com").addPathSegments("api/1/route")
             .addQueryParameter("point", "$oLat,$oLon")
             .addQueryParameter("point", "$dLat,$dLon")
@@ -246,8 +269,6 @@ class UnifiedRoutingService(
     private fun google(oLat: Double, oLon: Double, dLat: Double, dLon: Double, arrival: Long): RouteEstimate {
         val key = keyStore.read(RoutingProvider.GOOGLE).orEmpty()
         require(key.isNotBlank()) { "Google Routes API key is missing." }
-        budget.consume(RoutingProvider.GOOGLE, settings.providerCaps.google, settings.providerLimitPeriods.google, 2)
-
         fun compute(departureMillis: Long): RouteEstimate {
             val body = JSONObject().apply {
                 put("origin", waypoint(oLat, oLon))
@@ -288,7 +309,6 @@ class UnifiedRoutingService(
     private fun here(oLat: Double, oLon: Double, dLat: Double, dLon: Double, arrival: Long): RouteEstimate {
         val key = keyStore.read(RoutingProvider.HERE).orEmpty()
         require(key.isNotBlank()) { "HERE API key is missing." }
-        budget.consume(RoutingProvider.HERE, settings.providerCaps.here, settings.providerLimitPeriods.here)
         val url = okhttp3.HttpUrl.Builder().scheme("https").host("router.hereapi.com").addPathSegments("v8/routes")
             .addQueryParameter("transportMode", "car")
             .addQueryParameter("origin", "$oLat,$oLon")
@@ -303,12 +323,14 @@ class UnifiedRoutingService(
             val sections = JSONObject(body).getJSONArray("routes").getJSONObject(0).getJSONArray("sections")
             var duration = 0L
             var baseDuration = 0L
+            var typical:Long? = 0L
             var distance = 0L
             val points = mutableListOf<GeoPoint>()
             for (i in 0 until sections.length()) {
                 val section = sections.getJSONObject(i)
                 val summary = section.getJSONObject("summary")
                 duration += summary.getLong("duration")
+                typical = typical?.let { sum -> summary.optLong("typicalDuration",-1).takeIf { it>0 }?.plus(sum) }
                 baseDuration += summary.optLong("baseDuration", summary.getLong("duration"))
                 distance += summary.getLong("length")
                 val decoded = FlexiblePolylineDecoder.decode(section.getString("polyline"))
@@ -316,11 +338,8 @@ class UnifiedRoutingService(
             }
             RouteEstimate(
                 duration,
-                baseDuration.coerceAtLeast(1),
-                distance,
-                PolylineEncoder.encode(points),
-                null,
-                oLat, oLon, dLat, dLon
+                baseDuration.coerceAtLeast(1), distance, PolylineEncoder.encode(points), null,
+                oLat, oLon, dLat, dLon, typicalSeconds=typical
             )
         }
     }
@@ -328,7 +347,6 @@ class UnifiedRoutingService(
     private fun tomTom(oLat: Double, oLon: Double, dLat: Double, dLon: Double, arrival: Long): RouteEstimate {
         val key = keyStore.read(RoutingProvider.TOMTOM).orEmpty()
         require(key.isNotBlank()) { "TomTom API key is missing." }
-        budget.consume(RoutingProvider.TOMTOM, settings.providerCaps.tomTom, settings.providerLimitPeriods.tomTom)
         val locations = "$oLat,$oLon:$dLat,$dLon"
         val url = okhttp3.HttpUrl.Builder().scheme("https").host("api.tomtom.com")
             .addPathSegments("routing/1/calculateRoute/$locations/json")
@@ -361,10 +379,10 @@ class UnifiedRoutingService(
             RouteEstimate(
                 duration,
                 static,
-                summary.getLong("lengthInMeters"),
-                PolylineEncoder.encode(points),
-                null,
-                oLat, oLon, dLat, dLon
+                summary.getLong("lengthInMeters"), PolylineEncoder.encode(points), null,
+                oLat, oLon, dLat, dLon,
+                typicalSeconds=summary.optLong("historicTrafficTravelTimeInSeconds",-1).takeIf {it>0},
+                reportedLiveSeconds=summary.optLong("liveTrafficIncidentsTravelTimeInSeconds",-1).takeIf {it>0}
             )
         }
     }

@@ -1,0 +1,187 @@
+{
+  "name": "DTN collector",
+  "active": false,
+  "nodes": [
+    {
+      "name": "Manual",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Licensed feed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "={{ $env.DTN_LICENSED_FEED }}",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "responseFormat": "text",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      },
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "name": "Reject DTD",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "if(typeof $json.data!==\"string\"||$json.data.length>8000000||/<!DOCTYPE|<!ENTITY/i.test($json.data)) throw Error(\"XML\");return $input.all();"
+      },
+      "position": [
+        520,
+        0
+      ]
+    },
+    {
+      "name": "DATEX II",
+      "type": "n8n-nodes-base.xml",
+      "typeVersion": 1,
+      "parameters": {
+        "mode": "xmlToJson",
+        "dataPropertyName": "data",
+        "options": {}
+      },
+      "position": [
+        780,
+        0
+      ]
+    },
+    {
+      "name": "Normalize",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const out=[];\nfunction scan(x){\n if(!x||typeof x!=='object')return;\n if(x.measurementSiteReference && x.measurementTimeDefault){\n const id=[x.measurementSiteReference].flat()[0]?.$?.id;\n const time=Date.parse(String(x.measurementTimeDefault));\n const speeds=[];\n function speed(v){if(v&&typeof v==='object')for(const [k,item] of Object.entries(v))if(k==='speed'&&String(item).trim()&&Number.isFinite(Number(item)))speeds.push(Number(item));else speed(item)}\n speed(x.measuredValue);\n if(id && Number.isFinite(time)&&speeds.length===1 && speeds[0]>=0 && speeds[0]<=250)out.push({json:{segment:id,observed:new Date(time).toISOString(),speed:speeds[0]}});\n return;\n }\n Object.values(x).forEach(scan)\n}\nscan($json);return out;"
+      },
+      "position": [
+        1040,
+        0
+      ]
+    },
+    {
+      "name": "Upsert",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO observation(source,segment,direction,observed_at,speed,status,quality)\nSELECT $1,$2,$3,$4::timestamptz,$5::numeric,$6,$7::numeric FROM source\nWHERE id=$1 AND archive_allowed AND version=$8\nON CONFLICT(source,segment,direction,observed_at) DO UPDATE SET speed=excluded.speed,status=excluded.status,quality=excluded.quality RETURNING source",
+        "options": {
+          "queryReplacement": "={{ [$env.DTN_SOURCE,$json.segment,$env.DTN_DIRECTION,$json.observed,$json.speed,'measured',1,$env.DTN_VERSION] }}"
+        }
+      },
+      "position": [
+        1300,
+        0
+      ]
+    },
+    {
+      "name": "Aggregate",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM hourly WHERE source=$1 ORDER BY hour DESC LIMIT 100",
+        "options": {
+          "queryReplacement": "={{ [$json.source] }}"
+        }
+      },
+      "position": [
+        1560,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Manual": {
+      "main": [
+        [
+          {
+            "node": "Licensed feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Licensed feed": {
+      "main": [
+        [
+          {
+            "node": "Reject DTD",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reject DTD": {
+      "main": [
+        [
+          {
+            "node": "DATEX II",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DATEX II": {
+      "main": [
+        [
+          {
+            "node": "Normalize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize": {
+      "main": [
+        [
+          {
+            "node": "Upsert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert": {
+      "main": [
+        [
+          {
+            "node": "Aggregate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  }
+}

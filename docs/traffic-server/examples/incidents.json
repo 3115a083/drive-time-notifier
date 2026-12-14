@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "routeId": "sample",
+  "generatedAt": "2026-12-14T06:55:00Z",
+  "validUntil": "2026-12-14T07:00:00Z",
+  "coveragePercent": 100,
+  "coveredRanges": [
+    {
+      "fromIndex": 0,
+      "toIndex": 2
+    }
+  ],
+  "incidents": [
+    {
+      "id": "evt",
+      "sourceId": "mock",
+      "category": "jam",
+      "severity": "major",
+      "observedAt": "2026-12-14T06:55:00Z",
+      "startAt": "2026-12-14T06:45:00Z",
+      "endAt": null,
+      "fromIndex": 0,
+      "toIndex": 1,
+      "direction": "along_route",
+      "delaySeconds": 1200,
+      "closed": false
+    }
+  ]
+}

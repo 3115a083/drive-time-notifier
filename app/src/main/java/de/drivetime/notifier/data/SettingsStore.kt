@@ -187,6 +187,7 @@ data class AppSettings(
     val chargingSpeedPreference: ChargingSpeedPreference = ChargingSpeedPreference.ANY,
     val chargingPreferredOperator: String = "",
     val chargingShowOtherOperators: Boolean = true,
+    val chargingUseAutobahn: Boolean = false,
     val chargingUseBNetzA: Boolean = false,
     val chargingNavigateViaStation: Boolean = false,
     val targetCalendarId: Long = -1L,
@@ -243,6 +244,7 @@ class SettingsStore(private val context: Context) {
         val CHARGING_SPEED = stringPreferencesKey("charging_speed_preference")
         val CHARGING_OPERATOR = stringPreferencesKey("charging_preferred_operator")
         val CHARGING_OTHER_OPERATORS = booleanPreferencesKey("charging_show_other_operators")
+        val CHARGING_AUTOBAHN = booleanPreferencesKey("charging_use_autobahn")
         val CHARGING_BNETZA = booleanPreferencesKey("charging_use_bnetza")
         val CHARGING_NAVIGATE = booleanPreferencesKey("charging_navigate_via_station")
         val TARGET = longPreferencesKey("target_calendar_id")
@@ -336,6 +338,7 @@ class SettingsStore(private val context: Context) {
             chargingSpeedPreference = ChargingSpeedPreference.fromId(p[K.CHARGING_SPEED]),
             chargingPreferredOperator = p[K.CHARGING_OPERATOR].orEmpty(),
             chargingShowOtherOperators = p[K.CHARGING_OTHER_OPERATORS] ?: true,
+            chargingUseAutobahn = p[K.CHARGING_AUTOBAHN] ?: false,
             chargingUseBNetzA = p[K.CHARGING_BNETZA] ?: false,
             chargingNavigateViaStation = p[K.CHARGING_NAVIGATE] ?: false,
             targetCalendarId = p[K.TARGET] ?: -1L,
@@ -413,6 +416,7 @@ class SettingsStore(private val context: Context) {
         p[K.CHARGING_SPEED] = s.chargingSpeedPreference.id
         p[K.CHARGING_OPERATOR] = s.chargingPreferredOperator.trim().take(80)
         p[K.CHARGING_OTHER_OPERATORS] = s.chargingShowOtherOperators
+        p[K.CHARGING_AUTOBAHN] = s.chargingUseAutobahn
         p[K.CHARGING_BNETZA] = s.chargingUseBNetzA
         p[K.CHARGING_NAVIGATE] = s.chargingNavigateViaStation
         p[K.TARGET] = s.targetCalendarId

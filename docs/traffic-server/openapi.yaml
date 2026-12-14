@@ -1,0 +1,809 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "DTN route traffic",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/v1/forecast": {
+      "post": {
+        "operationId": "forecast",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/forecast"
+                },
+                "example": {
+                  "schemaVersion": 1,
+                  "routeId": "sample",
+                  "generatedAt": "2026-12-14T06:55:00Z",
+                  "validUntil": "2026-12-14T07:00:00Z",
+                  "coveragePercent": 100,
+                  "coveredRanges": [
+                    {
+                      "fromIndex": 0,
+                      "toIndex": 2
+                    }
+                  ],
+                  "windowStart": "2026-12-14T06:30:00Z",
+                  "windowEnd": "2026-12-14T07:30:00Z",
+                  "referenceKind": "free_flow",
+                  "freeFlowDurationSeconds": 2400,
+                  "expectedDurationSeconds": 3000,
+                  "trafficThresholdDelaySeconds": 300,
+                  "trafficProbabilityPercent": 65,
+                  "sampleCount": 180,
+                  "samplePeriodStart": "2026-06-01T00:00:00Z",
+                  "samplePeriodEnd": "2026-12-01T00:00:00Z",
+                  "timeZone": "Europe/Berlin",
+                  "durationPercentiles": {
+                    "p50": 2700,
+                    "p80": 3000,
+                    "p90": 3360,
+                    "p95": 3600
+                  },
+                  "method": "empirical_full_route",
+                  "sourceIds": [
+                    "mock"
+                  ],
+                  "calibrated": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Rejected or unavailable; 429/503 may include Retry-After"
+          },
+          "401": {
+            "description": "Rejected or unavailable; 429/503 may include Retry-After"
+          },
+          "403": {
+            "description": "Rejected or unavailable; 429/503 may include Retry-After"
+          },
+          "413": {
+            "description": "Rejected or unavailable; 429/503 may include Retry-After"
+          },
+          "422": {
+            "description": "Rejected or unavailable; 429/503 may include Retry-After"
+          },
+          "429": {
+            "description": "Rejected or unavailable; 429/503 may include Retry-After"
+          },
+          "503": {
+            "description": "Rejected or unavailable; 429/503 may include Retry-After"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/request"
+              },
+              "example": {
+                "schemaVersion": 1,
+                "routeId": "sample",
+                "geometry": {
+                  "type": "LineString",
+                  "coordinates": [
+                    [
+                      8,
+                      50
+                    ],
+                    [
+                      8,
+                      50.01
+                    ],
+                    [
+                      8,
+                      50.02
+                    ]
+                  ]
+                },
+                "departureAt": "2026-12-14T07:00:00Z",
+                "arriveBy": "2026-12-14T08:00:00Z",
+                "referenceKind": "static",
+                "referenceDurationSeconds": 2400,
+                "trafficThresholdDelaySeconds": 300,
+                "timeZone": "Europe/Berlin"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/incidents": {
+      "post": {
+        "operationId": "incidents",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/incidents"
+                },
+                "example": {
+                  "schemaVersion": 1,
+                  "routeId": "sample",
+                  "generatedAt": "2026-12-14T06:55:00Z",
+                  "validUntil": "2026-12-14T07:00:00Z",
+                  "coveragePercent": 100,
+                  "coveredRanges": [
+                    {
+                      "fromIndex": 0,
+                      "toIndex": 2
+                    }
+                  ],
+                  "incidents": [
+                    {
+                      "id": "evt",
+                      "sourceId": "mock",
+                      "category": "jam",
+                      "severity": "major",
+                      "observedAt": "2026-12-14T06:55:00Z",
+                      "startAt": "2026-12-14T06:45:00Z",
+                      "endAt": null,
+                      "fromIndex": 0,
+                      "toIndex": 1,
+                      "direction": "along_route",
+                      "delaySeconds": 1200,
+                      "closed": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Rejected or unavailable; 429/503 may include Retry-After"
+          },
+          "401": {
+            "description": "Rejected or unavailable; 429/503 may include Retry-After"
+          },
+          "403": {
+            "description": "Rejected or unavailable; 429/503 may include Retry-After"
+          },
+          "413": {
+            "description": "Rejected or unavailable; 429/503 may include Retry-After"
+          },
+          "422": {
+            "description": "Rejected or unavailable; 429/503 may include Retry-After"
+          },
+          "429": {
+            "description": "Rejected or unavailable; 429/503 may include Retry-After"
+          },
+          "503": {
+            "description": "Rejected or unavailable; 429/503 may include Retry-After"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/request"
+              },
+              "example": {
+                "schemaVersion": 1,
+                "routeId": "sample",
+                "geometry": {
+                  "type": "LineString",
+                  "coordinates": [
+                    [
+                      8,
+                      50
+                    ],
+                    [
+                      8,
+                      50.01
+                    ],
+                    [
+                      8,
+                      50.02
+                    ]
+                  ]
+                },
+                "departureAt": "2026-12-14T07:00:00Z",
+                "arriveBy": "2026-12-14T08:00:00Z",
+                "referenceKind": "static",
+                "referenceDurationSeconds": 2400,
+                "trafficThresholdDelaySeconds": 300,
+                "timeZone": "Europe/Berlin"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/health": {
+      "get": {
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/health"
+                },
+                "example": {
+                  "schemaVersion": 1,
+                  "status": "ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Rejected or unavailable; 429/503 may include Retry-After"
+          },
+          "401": {
+            "description": "Rejected or unavailable; 429/503 may include Retry-After"
+          },
+          "403": {
+            "description": "Rejected or unavailable; 429/503 may include Retry-After"
+          },
+          "413": {
+            "description": "Rejected or unavailable; 429/503 may include Retry-After"
+          },
+          "422": {
+            "description": "Rejected or unavailable; 429/503 may include Retry-After"
+          },
+          "429": {
+            "description": "Rejected or unavailable; 429/503 may include Retry-After"
+          },
+          "503": {
+            "description": "Rejected or unavailable; 429/503 may include Retry-After"
+          }
+        }
+      }
+    },
+    "/v1/capabilities": {
+      "get": {
+        "operationId": "capabilities",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/capabilities"
+                },
+                "example": {
+                  "schemaVersion": 1,
+                  "providerName": "Synthetic demo",
+                  "capabilities": [
+                    "forecast",
+                    "incidents"
+                  ],
+                  "countries": [
+                    "DE"
+                  ],
+                  "roadClasses": [
+                    "motorway",
+                    "primary",
+                    "local"
+                  ],
+                  "dataSources": [
+                    {
+                      "id": "mock",
+                      "license": "synthetic",
+                      "attribution": "DEMO"
+                    }
+                  ],
+                  "maxRoutePoints": 12000,
+                  "maxAgeSeconds": 300
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Rejected or unavailable; 429/503 may include Retry-After"
+          },
+          "401": {
+            "description": "Rejected or unavailable; 429/503 may include Retry-After"
+          },
+          "403": {
+            "description": "Rejected or unavailable; 429/503 may include Retry-After"
+          },
+          "413": {
+            "description": "Rejected or unavailable; 429/503 may include Retry-After"
+          },
+          "422": {
+            "description": "Rejected or unavailable; 429/503 may include Retry-After"
+          },
+          "429": {
+            "description": "Rejected or unavailable; 429/503 may include Retry-After"
+          },
+          "503": {
+            "description": "Rejected or unavailable; 429/503 may include Retry-After"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "request": {
+        "type": "object",
+        "properties": {
+          "schemaVersion": {
+            "type": "integer",
+            "minimum": 0,
+            "const": 1
+          },
+          "routeId": {
+            "type": "string"
+          },
+          "geometry": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "LineString"
+              },
+              "coordinates": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "prefixItems": [
+                    {
+                      "type": "number",
+                      "minimum": -180,
+                      "maximum": 180
+                    },
+                    {
+                      "type": "number",
+                      "minimum": -90,
+                      "maximum": 90
+                    }
+                  ]
+                },
+                "minItems": 2,
+                "maxItems": 12000
+              }
+            },
+            "required": [
+              "type",
+              "coordinates"
+            ]
+          },
+          "departureAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "arriveBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "referenceKind": {
+            "type": "string"
+          },
+          "referenceDurationSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "trafficThresholdDelaySeconds": {
+            "type": "integer",
+            "minimum": 0,
+            "const": 300
+          },
+          "timeZone": {
+            "type": "string",
+            "const": "Europe/Berlin"
+          }
+        },
+        "required": [
+          "schemaVersion",
+          "routeId",
+          "geometry",
+          "departureAt",
+          "referenceKind",
+          "trafficThresholdDelaySeconds",
+          "timeZone"
+        ]
+      },
+      "forecast": {
+        "type": "object",
+        "properties": {
+          "schemaVersion": {
+            "type": "integer",
+            "minimum": 0,
+            "const": 1
+          },
+          "routeId": {
+            "type": "string"
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "validUntil": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "coveragePercent": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "coveredRanges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "fromIndex": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "toIndex": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "fromIndex",
+                "toIndex"
+              ]
+            }
+          },
+          "windowStart": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "windowEnd": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "referenceKind": {
+            "type": "string"
+          },
+          "freeFlowDurationSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "expectedDurationSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "trafficThresholdDelaySeconds": {
+            "type": "integer",
+            "minimum": 0,
+            "const": 300
+          },
+          "trafficProbabilityPercent": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100
+          },
+          "sampleCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "samplePeriodStart": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "samplePeriodEnd": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "timeZone": {
+            "type": "string",
+            "const": "Europe/Berlin"
+          },
+          "durationPercentiles": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "p50": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "p80": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "p90": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "p95": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            },
+            "required": []
+          },
+          "method": {
+            "type": "string"
+          },
+          "sourceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "calibrated": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "schemaVersion",
+          "routeId",
+          "generatedAt",
+          "validUntil",
+          "coveragePercent",
+          "coveredRanges",
+          "windowStart",
+          "windowEnd",
+          "referenceKind",
+          "trafficThresholdDelaySeconds",
+          "timeZone",
+          "method",
+          "sourceIds"
+        ]
+      },
+      "incidents": {
+        "type": "object",
+        "properties": {
+          "schemaVersion": {
+            "type": "integer",
+            "minimum": 0,
+            "const": 1
+          },
+          "routeId": {
+            "type": "string"
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "validUntil": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "coveragePercent": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "coveredRanges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "fromIndex": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "toIndex": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "fromIndex",
+                "toIndex"
+              ]
+            }
+          },
+          "incidents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "sourceId": {
+                  "type": "string"
+                },
+                "category": {
+                  "type": "string"
+                },
+                "severity": {
+                  "type": "string"
+                },
+                "observedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "startAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "endAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "fromIndex": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "toIndex": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "direction": {
+                  "type": "string"
+                },
+                "delaySeconds": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "closed": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "sourceId",
+                "category",
+                "severity",
+                "observedAt",
+                "fromIndex",
+                "toIndex",
+                "direction",
+                "closed"
+              ]
+            },
+            "maxItems": 500
+          }
+        },
+        "required": [
+          "schemaVersion",
+          "routeId",
+          "generatedAt",
+          "validUntil",
+          "coveragePercent",
+          "coveredRanges",
+          "incidents"
+        ]
+      },
+      "health": {
+        "type": "object",
+        "properties": {
+          "schemaVersion": {
+            "type": "integer",
+            "minimum": 0,
+            "const": 1
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "schemaVersion",
+          "status"
+        ]
+      },
+      "capabilities": {
+        "type": "object",
+        "properties": {
+          "schemaVersion": {
+            "type": "integer",
+            "minimum": 0,
+            "const": 1
+          },
+          "providerName": {
+            "type": "string"
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "countries": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "roadClasses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dataSources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "license": {
+                  "type": "string"
+                },
+                "attribution": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "license",
+                "attribution"
+              ]
+            }
+          },
+          "maxRoutePoints": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "maxAgeSeconds": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "schemaVersion",
+          "providerName",
+          "capabilities",
+          "countries",
+          "roadClasses",
+          "dataSources",
+          "maxRoutePoints",
+          "maxAgeSeconds"
+        ]
+      }
+    }
+  }
+}

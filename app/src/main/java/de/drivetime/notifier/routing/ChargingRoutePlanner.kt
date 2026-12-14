@@ -183,7 +183,8 @@ object ChargingRoutePlanner {
                 automated = automated
             )
             val result = runCatching { service.routeResolved(request, points) }
-            result.getOrNull()?.let { return it }
+            result.exceptionOrNull()?.let {if(it is kotlinx.coroutines.CancellationException)throw it}
+            result.getOrNull()?.let { return de.drivetime.notifier.traffic.enrichTraffic(context,settings,it,request.arrivalMillis) }
             failures += "${provider.displayName}: ${result.exceptionOrNull()?.message.orEmpty().ifBlank { "unknown error" }}"
         }
         error(

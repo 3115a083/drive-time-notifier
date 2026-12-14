@@ -24,6 +24,7 @@ class SingleEventWorker(
     appContext: Context,
     params: WorkerParameters
 ) : CoroutineWorker(appContext, params) {
+    private var routeFailure: Exception? = null
     private var historyEntry: RouteHistoryEntry? = null
     override suspend fun doWork(): Result = try {
         process()
@@ -64,7 +65,8 @@ class SingleEventWorker(
                 origin,
                 destination,
                 arrival,
-                previousEnd
+                previousEnd,
+                reason=(routeFailure as? de.drivetime.notifier.routing.RouteFailure)?.description(settings.language)
             )
             return Result.failure()
         }
@@ -81,9 +83,10 @@ class SingleEventWorker(
             val plan = DrivePlanner.plan(
                 enriched.effectiveDestinationStartMillis,
                 route.durationSeconds,
-                DynamicArrivalBuffer.totalMinutes(settings, route.durationSeconds, route.trafficDelaySeconds),
+                DynamicArrivalBuffer.totalMinutes(settings,route),
                 previousEnd
             )
+            de.drivetime.notifier.traffic.TrafficScheduler.record(applicationContext, request, route, plan,settings.bufferMinutes)
             historyEntry = RouteHistoryStore(applicationContext).recordSafely(applicationContext) {
                 RouteHistoryEntry.create(
                     inputData.getString("history_id") ?: id.toString(),
@@ -101,7 +104,7 @@ class SingleEventWorker(
                     route,
                     pois,
                     enriched.navigation,
-                    DynamicArrivalBuffer.extraMinutes(settings, route.durationSeconds, route.trafficDelaySeconds)
+                    DynamicArrivalBuffer.extraMinutes(settings,route)
                         .takeIf { settings.dynamicBufferEnabled }
                 ),
                 identityKey
@@ -154,7 +157,10 @@ class SingleEventWorker(
                 return routes.route(request)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                routeFailure=error
+                AutomationRunLog.add(applicationContext,"single-event","routing-attempt-${attempt+1}",
+                    (error as? de.drivetime.notifier.routing.RouteFailure)?.stage ?: error.javaClass.simpleName)
                 if (attempt == 0) delay(2_000)
             }
         }
