@@ -14,6 +14,38 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TrafficWorkerRecoveryTest {
+    @Test fun nonMotorwayServerSuccessDoesNotRequireOverpass()=runBlocking {
+        val c=InstrumentationRegistry.getInstrumentation().targetContext
+        val opts=TrafficOptions(c)
+        val store=TrafficStore(c)
+        val now=System.currentTimeMillis()
+        val d=WatchedDrive("local",origin="A",destination="B",departure=now+1200000,arrival=now+3600000,
+            baselineMinutes=0,bufferMinutes=0,provider="osrm",
+            polyline=PolylineEncoder.encode(listOf(GeoPoint(50.0,8.0),GeoPoint(50.01,8.0))))
+        var calls=0
+        val factory=object:WorkerFactory(){
+            override fun createWorker(appContext:Context,workerClassName:String,workerParameters:WorkerParameters):ListenableWorker=
+                object:TrafficWorker(appContext,workerParameters){
+                    override suspend fun liveReport(base:String,d:WatchedDrive,route:List<RoadPoint>,valid:suspend ()->Boolean):LiveReport {
+                        assertTrue(valid());calls++
+                        return LiveReport(emptyList(),listOf(0..1),100.0,now,now+240000,"test")
+                    }
+                    override suspend fun lookup(points:List<GeoPoint>,settings:AppSettings):List<MotorwaySection> =
+                        throw AssertionError("Unexpected fallback")
+                }
+        }
+        try {
+            opts.prefs.edit().putString("url","https://example.invalid").putBoolean("server",true).putString("products","incidents").commit()
+            store.update {TrafficState(enabled=true,drives=listOf(d),ready=true)}
+            repeat(2) {
+                val worker=TestListenableWorkerBuilder<TrafficWorker>(c,inputData=workDataOf("id" to d.id,"revision" to d.revision)).setWorkerFactory(factory).build()
+                assertEquals(ListenableWorker.Result.success(),worker.doWork())
+            }
+            assertEquals(1,calls)
+            assertEquals("checked",store.flow.first().drives.single().status)
+        }finally{opts.prefs.edit().clear().commit();store.update {TrafficState(ready=true)}}
+    }
+
     @Test fun savedDriveWarnsForA3DespiteA7FailureAndRetriesOnlyMissingRoad()=runBlocking {
         val instrumentation=InstrumentationRegistry.getInstrumentation()
         val c=instrumentation.targetContext

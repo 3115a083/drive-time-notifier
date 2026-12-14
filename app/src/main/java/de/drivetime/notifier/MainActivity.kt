@@ -478,7 +478,7 @@ class MainActivity : ComponentActivity() {
             val request = activeRequest
             if (request != null) {
                 val id = activeHistoryEntry?.id ?: java.util.UUID.randomUUID().toString()
-                TrafficScheduler.record(context, request, route, plan)
+                TrafficScheduler.record(context, request, route, plan,settings.bufferMinutes)
                 activeHistoryEntry = historyStore.recordSafely(context) {
                     RouteHistoryEntry.create(id, calculationRevision, HistoryTrigger.MANUAL, request, route, plan, walkingDurationSeconds)
                 }

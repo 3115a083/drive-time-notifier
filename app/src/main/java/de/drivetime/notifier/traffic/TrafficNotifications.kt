@@ -22,9 +22,11 @@ object TrafficNotifications {
         (Build.VERSION.SDK_INT<33||ContextCompat.checkSelfPermission(c,Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED) &&
         (c.getSystemService(NotificationManager::class.java).getNotificationChannel(CHANNEL)?.importance!=NotificationManager.IMPORTANCE_NONE)
     fun cancel(c:Context,id:String)=NotificationManagerCompat.from(c).cancel(id,7401)
-    fun message(l:AppLanguage,d:WatchedDrive,a:TrafficAssessment):String {
+    fun message(l:AppLanguage,d:WatchedDrive,a:TrafficAssessment,source:String="Autobahn GmbH",qualitative:Boolean=false):String {
         val earlier=(a.delayMinutes-d.baselineMinutes-d.bufferMinutes).coerceAtLeast(0)
-        val risk=if(a.blocked||a.uncertain)tr(l,
+        val risk=if(qualitative)tr(l,"Reported delay may overlap the planned ETA. Recalculate before leaving.",
+            "Gemeldete Verzögerungen können bereits eingeplant sein. Strecke vor Abfahrt neu berechnen.")
+        else if(a.blocked||a.uncertain)tr(l,
             "Known combined delay: about ${a.delayMinutes} min; additional disruption cannot be quantified. Consider leaving earlier.",
             "Bezifferbarer Zeitverlust zusammen: etwa ${a.delayMinutes} Min.; weitere Störung nicht bezifferbar. Frühere Abfahrt prüfen.")
         else tr(l,"Combined reported delay: about ${a.delayMinutes} min. After planned traffic and buffer: possibly $earlier min late. Consider leaving earlier.",
@@ -40,8 +42,8 @@ object TrafficNotifications {
         val extra=if(a.details.size>12)tr(l,"\nMore sections included in total.","\nWeitere Abschnitte sind in der Summe enthalten.") else ""
         val arrival=java.time.Instant.ofEpochMilli(d.arrival).atZone(java.time.ZoneId.systemDefault())
             .format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))
-        return "$risk\n$sections$extra\n"+tr(l,"Desired arrival: $arrival. Overlapping reports counted once. Current reports, not a forecast. Source: Autobahn GmbH.",
-            "Gewünschte Ankunft: $arrival. Überlappende Meldungen nur einmal gezählt. Aktuelle Meldungen, keine Prognose. Quelle: Autobahn GmbH.")
+        return "$risk\n$sections$extra\n"+tr(l,"Desired arrival: $arrival. Overlapping reports counted once. Current reports, not a forecast. Source: $source.",
+            "Gewünschte Ankunft: $arrival. Überlappende Meldungen nur einmal gezählt. Aktuelle Meldungen, keine Prognose. Quelle: $source.")
     }
 
     @SuppressLint("MissingPermission")

@@ -1,3 +1,9 @@
+## Beta 1.4.1 · Traffic DE
+
+Opt-in HTTPS traffic server, validated distributions and directed incidents, route-specific buffers, source settings, atomic quotas and synthetic server examples. New commercial live sources remain locked.
+
+[API](docs/TRAFFIC_SERVER_API.md) · [Provider](docs/TRAFFIC_PROVIDERS.md) · [QA](docs/TRAFFIC_QUALITY.md)
+
 # Changelog
 
 ## 1.4.1 beta (2026-12-08)

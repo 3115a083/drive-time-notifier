@@ -1,0 +1,9 @@
+# Traffic quality and acceptance
+
+Feature scope only, not measured accuracy: coverage, detail, freshness, geometry, traceability (20 points each). Scores are provisional editorial estimates pending a documented audit, never added. Server capabilities are self-reported. No benchmark or ground truth measurements. An empty complete result means no reported event, not free flow.
+
+Forecast: expected duration E already includes traffic. With dynamic reserve D, choose P80/P90/P95 by level and round max(0,Q−E) upwards to minutes. Personal A stays separate. Example 50+6+5=61 min; dynamic off 55. Legacy mode unchanged. No volatility addition to quantiles. Compare a live ETA to E+D, then apply A and the configured lateness threshold. Incident-only minutes can overlap planned delay. Never adjust a calendar automatically from a warning.
+
+Historical risk means at least 300 seconds over comparable free flow, not physical jam probability. Require empirical whole trips, n≥30, coverage ≥90%, window and period. P90/P95 require n≥100 and calibration. For independent observations use the Wilson 95% interval: centre (p+z²/2n)/(1+z²/n), half-width z sqrt(p(1-p)/n+z²/4n²)/(1+z²/n), z=1.96. For correlated observations use a day-block bootstrap instead. No interpolation or multiplication of section risks.
+
+Fixtures: schema version, identity, coverage, direction, empty vs stale, calibrated reserve, quota concurrency and worker lifecycle. Live matrix pending authorized access: A40 Duisburg to Essen, A3 Oberhausen to Cologne, A7 Hamburg, A9 Munich, A2 Hanover, B8, B96, Berlin and Munich centres, rural L/K roads, both directions, junctions and closures. Record date/time, allowed source, road class, age, coverage, latency, request count and errors at several times. Compare MAE, bias and interval coverage only with actual authorized trips. No physical device or live entitlement validation inferred from emulator results.

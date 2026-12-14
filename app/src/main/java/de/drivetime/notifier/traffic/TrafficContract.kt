@@ -16,7 +16,7 @@ data class Forecast(
 }
 
 internal data class LiveReport(val hits:List<TrafficPolicy.Hit>,val ranges:List<IntRange>,
-    val coverage:Double,val generated:Long,val expires:Long,val source:String)
+    val coverage:Double,val generated:Long,val expires:Long,val source:String,val eta:Long?=null)
 
 internal fun JSONObject.integer(key:String,min:Long=0,max:Long=604800):Long {
     val n=get(key)
@@ -101,6 +101,7 @@ internal class TrafficQuery(val id:String,val points:List<RoadPoint>,val departu
         val source=j.array("sourceIds",16).map {capabilities.sources.getValue(it as String)}.distinct().joinToString()
         val free=if(j.isNull("freeFlowDurationSeconds"))null else j.integer("freeFlowDurationSeconds",1)
         val expected=if(j.isNull("expectedDurationSeconds"))null else j.integer("expectedDurationSeconds",1)
+        require(meta.coverage>=99.99999 || j.optString("method")=="empirical_full_route")
         val n=if(j.isNull("sampleCount"))null else j.integer("sampleCount",1,1000000000).toInt()
         val empirical=n!=null && n>=30 && j.optString("method")=="empirical_full_route" &&
             j.time("samplePeriodStart")<j.time("samplePeriodEnd") && j.time("samplePeriodEnd")<=meta.generated
@@ -141,6 +142,8 @@ internal class TrafficQuery(val id:String,val points:List<RoadPoint>,val departu
                 seconds==null && (major || category=="jam"),event.get("closed") as Boolean,
                 "$category [#"+span.first+".."+span.last+"]",source+":"+event.label("id"))
         }
-        return meta.copy(hits=hits,source=sources.ifEmpty {capabilities.sources.values.toSet()}.joinToString().take(512))
+        val eta=if(!j.isNull("expectedDurationSeconds") && meta.coverage>=99.99999 &&
+            departure in j.time("windowStart") until j.time("windowEnd")) j.integer("expectedDurationSeconds",1) else null
+        return meta.copy(hits=hits,eta=eta,source=sources.ifEmpty {capabilities.sources.values.toSet()}.joinToString().take(512))
     }
 }

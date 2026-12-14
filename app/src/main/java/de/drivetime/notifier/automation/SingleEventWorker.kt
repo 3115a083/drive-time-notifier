@@ -86,7 +86,7 @@ class SingleEventWorker(
                 DynamicArrivalBuffer.totalMinutes(settings,route),
                 previousEnd
             )
-            de.drivetime.notifier.traffic.TrafficScheduler.record(applicationContext, request, route, plan)
+            de.drivetime.notifier.traffic.TrafficScheduler.record(applicationContext, request, route, plan,settings.bufferMinutes)
             historyEntry = RouteHistoryStore(applicationContext).recordSafely(applicationContext) {
                 RouteHistoryEntry.create(
                     inputData.getString("history_id") ?: id.toString(),

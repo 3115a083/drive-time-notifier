@@ -1,0 +1,80 @@
+{
+  "name": "DTN capabilities",
+  "active": false,
+  "nodes": [
+    {
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "v1/capabilities",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Synthetic only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const out={\"schemaVersion\": 1, \"providerName\": \"Synthetic demo\", \"capabilities\": [\"forecast\", \"incidents\"], \"countries\": [\"DE\"], \"roadClasses\": [\"motorway\", \"primary\", \"local\"], \"dataSources\": [{\"id\": \"mock\", \"license\": \"synthetic\", \"attribution\": \"DEMO\"}], \"maxRoutePoints\": 12000, \"maxAgeSeconds\": 300};\nreturn [{json:{status:200,out}}];"
+      },
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "name": "Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.out }}",
+        "options": {
+          "responseCode": "={{ $json.status }}"
+        }
+      },
+      "position": [
+        520,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Synthetic only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Synthetic only": {
+      "main": [
+        [
+          {
+            "node": "Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  }
+}

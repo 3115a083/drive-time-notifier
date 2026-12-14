@@ -15,6 +15,8 @@ open class TrafficWorker(context:Context,params:WorkerParameters):CoroutineWorke
         val ways=OsmEnrichmentClient(settings.overpassBaseUrl,settings.overpassEndpoints,settings.overpassSplitRequests).motorwayWays(points)
         return TrafficGeometry.sections(points.map { RoadPoint(it.latitude,it.longitude) },ways)
     }
+    internal open suspend fun liveReport(base:String,d:WatchedDrive,route:List<RoadPoint>,valid:suspend ()->Boolean)=
+        TrafficServer(applicationContext,base,true).live(d,route,valid)
     private val api by lazy { AutobahnClient() }
     internal open suspend fun warnings(road:String)=api.warnings(road)
 
@@ -47,7 +49,7 @@ open class TrafficWorker(context:Context,params:WorkerParameters):CoroutineWorke
                 if(!general || due>1000)return
                 stage="reports"
                 live=try {
-                    TrafficServer(applicationContext,requireNotNull(config.url),true).live(d,route){active()!=null}
+                    liveReport(requireNotNull(config.url),d,route){active()!=null}
                 } catch(e:CancellationException){throw e}
                 catch(_:Exception){null}
             }
@@ -125,11 +127,26 @@ open class TrafficWorker(context:Context,params:WorkerParameters):CoroutineWorke
                 if(server!=null && (!config.live || server.expires<=System.currentTimeMillis()))error("reports")
                 val missing=roads.keys-reports.keys
                 val assessment=TrafficPolicy.combine(reports.values.flatten())
-                val significant=assessment.significant(d.baselineMinutes,d.bufferMinutes,state.thresholdMinutes)
+                val comparison=server?.eta?.let {compareEta(d,it,state.thresholdMinutes,System.currentTimeMillis())}
+                val significant=assessment.blocked || assessment.uncertain || (comparison?.atRisk ?:
+                    if(server!=null && d.baselineMinutes>0)assessment.delayMinutes>=state.thresholdMinutes
+                    else assessment.significant(d.baselineMinutes,d.bufferMinutes,state.thresholdMinutes))
                 val provenance=if(server==null)"" else server.source+" · "+server.coverage.toInt()+"% · "+java.time.Instant.ofEpochMilli(server.generated)+"\n"
                 val coverage=if(complete) "" else tr(lang," Coverage incomplete."," Abdeckung unvollständig.")
                 val partial=if(missing.isEmpty())"" else tr(lang,"Unchecked: ","Ungeprüft: ")+missing.joinToString()+"."
-                val detail=provenance+(if(significant)TrafficNotifications.message(lang,d,assessment)+"\n" else "")+partial+coverage
+                val etaNote=if(comparison==null)"" else {
+                    val heading=when {
+                        comparison.late->tr(lang,"Appointment at risk","Termin gefährdet")
+                        comparison.atRisk->tr(lang,"Arrival buffer at risk","Ankunftspuffer gefährdet")
+                        else->tr(lang,"Within plan","Im Zeitplan")
+                    }
+                    val whenToLeave=if(comparison.now)tr(lang,"Leave now","Jetzt los") else
+                        java.time.Instant.ofEpochMilli(comparison.departure).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+                    heading+" · "+whenToLeave+" · "+tr(lang,"Personal buffer","Persönlicher Puffer")+" "+d.personal+" min\n"
+                }
+                val source=if(server==null)"Autobahn GmbH" else server.source+if(roads.isEmpty())"" else " / Autobahn GmbH"
+                val detail=etaNote+provenance+(if(significant && assessment.details.isNotEmpty())
+                    TrafficNotifications.message(lang,d,assessment,source,server!=null)+"\n" else "")+partial+coverage
                 val allowed=runCatching {TrafficNotifications.allowed(applicationContext)}.getOrDefault(false)
                 var deliveryFailed=false
                 val changed=d.detail!=detail
@@ -158,6 +175,21 @@ open class TrafficWorker(context:Context,params:WorkerParameters):CoroutineWorke
                 catch(_:Exception){continue}
                 checkpoint()
             }
+            if(general && server==null && motorwayComplete && roads.keys.any {it !in reports}) {
+                fetchLive()
+                val fallback=live
+                if(fallback!=null && fallback.coverage>=99.99999 && active()!=null) {
+                    val assessment=TrafficPolicy.combine(reports.values.flatten()+fallback.hits)
+                    val warn=assessment.significant(d.baselineMinutes,d.bufferMinutes,state.thresholdMinutes)
+                    val message=if(warn)TrafficNotifications.message(lang,d,assessment,fallback.source+" / Autobahn GmbH",true) else fallback.source+" · 100% "
+                    val allowed=warn && TrafficNotifications.allowed(applicationContext)
+                    store.complete(id,revision,{it.copy(checkedAt=System.currentTimeMillis(),notified=allowed,
+                        detail=message,status=if(warn)"warning" else "checked")},{next->
+                        if(allowed)TrafficNotifications.show(applicationContext,lang,next,message)
+                    })
+                    return Result.success()
+                }
+            }
             if(complete && roads.keys.all {it in reports}) {
                 if(roads.isEmpty() || fresh)checkpoint()
                 return Result.success()
@@ -171,4 +203,13 @@ open class TrafficWorker(context:Context,params:WorkerParameters):CoroutineWorke
             return if(retry)Result.retry() else Result.failure()
         }
     }
+}
+
+internal data class ArrivalRisk(val atRisk:Boolean,val late:Boolean,val departure:Long,val now:Boolean)
+internal fun compareEta(d:WatchedDrive,eta:Long,threshold:Int,now:Long):ArrivalRisk? {
+    val personal=d.personal?:return null
+    val plan=d.driveSeconds?:return null
+    val budget=plan+(d.bufferMinutes-personal)*60L
+    val next=d.departure+(budget-eta)*1000L
+    return ArrivalRisk(eta>budget,eta-budget-personal*60L>=threshold*60L,maxOf(now,next),next<=now)
 }
