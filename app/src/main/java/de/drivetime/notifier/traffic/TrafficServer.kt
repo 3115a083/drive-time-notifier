@@ -41,6 +41,7 @@ internal class TrafficServer(context:Context,private val base:String,private val
         private val client=OkHttpClient.Builder().endpointSecurity().retryOnConnectionFailure(false).build()
         private val locks=Array(32){Mutex()}
         private val cache=mutableMapOf<String,Forecast>()
+        fun invalidate()=synchronized(cache){cache.clear()}
         private fun stripe(id:String)=locks[id.hashCode().and(31)]
         suspend fun <T> exclusive(id:String,block:suspend ()->T):T=stripe(id).withLock {block()}
     }
@@ -56,7 +57,7 @@ internal class TrafficServer(context:Context,private val base:String,private val
         ensureActive()
         check(active())
         budget.reserve("traffic_server",options.cap,LimitPeriod.DAILY,product=path)
-        call.execute().use {r->
+        call.awaitResponse().use {r->
             ensureActive()
             if(r.code==429 || r.code==503) {
                 val retry=r.header("Retry-After")
@@ -88,7 +89,7 @@ internal class TrafficServer(context:Context,private val base:String,private val
     suspend fun predict(route:RouteEstimate,arrival:Long,settings:AppSettings):Forecast? {
         fun active()=options.predicts && options.url==base && fingerprint==EndpointSecurity.fingerprint(base)
         require(ProviderPolicy.exportable(route.providerId))
-        val key=digest(fingerprint+"|"+route.encodedPolyline+"|"+route.durationSeconds+"|"+arrival+"|"+settings.bufferMinutes+"|"+settings.dynamicBufferEnabled+"|"+settings.dynamicBufferLevel)
+        val key=digest(route.providerId+"|"+fingerprint+"|"+route.encodedPolyline+"|"+route.durationSeconds+"|"+arrival+"|"+settings.bufferMinutes+"|"+settings.dynamicBufferEnabled+"|"+settings.dynamicBufferLevel)
         return exclusive(key) {
             check(active())
             synchronized(cache){cache[key]}?.takeIf {it.expires>System.currentTimeMillis()}?.let {return@exclusive it}

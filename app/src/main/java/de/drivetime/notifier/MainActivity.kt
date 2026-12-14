@@ -2311,7 +2311,7 @@ class MainActivity : ComponentActivity() {
             SettingsCard(title=tr(settings.language,"Address and map data services","Adress- und Kartendienste"),icon=Icons.Outlined.Map) {
                 MapServiceLists(settings,onChange)
             }
-            SettingsCard(title=tr(settings.language,"Motorway traffic alerts","Autobahn-Stauprüfung"),icon=Icons.Outlined.Notifications) {
+            SettingsCard(title=tr(settings.language,"Traffic data","Verkehrsdaten"),icon=Icons.Outlined.Notifications) {
                 TrafficPreferences(settings.language)
             }
             Box(Modifier.fillMaxWidth().bringIntoViewRequester(historyRequester)) {

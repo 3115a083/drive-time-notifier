@@ -41,12 +41,13 @@ internal fun TrafficSources(l:AppLanguage) {
     var selected by rememberSaveable {mutableIntStateOf(-1)}
     fun t(en:String,de:String)=tr(l,en,de)
     fun save(key:String,value:Boolean) {
+        TrafficServer.invalidate()
         p.edit().putBoolean(key,value).apply()
         tick++
         if(key!="forecast")scope.launch {TrafficScheduler.configure(context)}
     }
     val products=remember(tick){p.getString("products","").orEmpty()}
-    Text(t("Traffic data","Verkehrsdaten"),style=MaterialTheme.typography.titleMedium)
+    Text(t("Forecast and live checks are independent.","Prognose und Live-Prüfung sind unabhängig."),style=MaterialTheme.typography.bodySmall)
     Row(verticalAlignment=Alignment.CenterVertically) {
         Text(t("Additional forecast","Zusätzliche Verkehrsprognose"),Modifier.weight(1f))
         Switch(opts.forecast,{save("forecast",it)})
@@ -142,7 +143,10 @@ internal fun ForecastSummary(route:RouteEstimate,l:AppLanguage,personal:Int) {
     if(!route.forecastRequested)return
     val f=route.forecast
     val unknown=tr(l,"unknown","unbekannt")
-    Text((route.providerId?:"?")+" · "+(f?.source?:tr(l,"No extra forecast","Keine Zusatzprognose")))
+    val name=RoutingProvider.entries.firstOrNull {it.id==route.providerId}?.displayName
+    Text((if(route.providerId=="google")"Google Maps" else name?:"?")+" · "+(f?.source?:tr(l,"No extra forecast","Keine Zusatzprognose")))
+    if(f?.freeFlow!=null || route.providerId in listOf("tomtom","here","google"))
+        Text(tr(l,"Included difference","Enthaltene Zeitdifferenz")+" "+route.trafficDelaySeconds+" s")
     Text(tr(l,"Personal buffer","Persönlicher Puffer")+" $personal min · "+tr(l,"Extension","Verlängerung")+" "+
         (route.relativeExtensionPercent?.let {"$it%"}?:unknown))
     Text(tr(l,"Historical risk ≥5 min","Historisches Risiko ab 5 min")+" · "+(f?.risk?.let {"$it%"}?:unknown))

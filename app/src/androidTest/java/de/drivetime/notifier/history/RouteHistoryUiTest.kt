@@ -24,6 +24,9 @@ class RouteHistoryUiTest {
         SettingsStore(c).update(AppSettings(language=AppLanguage.GERMAN))
         val store=RouteHistoryStore(c)
         store.configure(false,50)
+        device.wakeUp()
+        device.pressHome()
+        instrumentation.waitForIdleSync()
         instrumentation.runOnMainSync { c.startActivity(Intent(c,MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) }
         try {

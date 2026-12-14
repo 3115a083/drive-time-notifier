@@ -40,7 +40,16 @@ class UnifiedRoutingService(
         .connectTimeout(minOf(timeoutSeconds, 8L), TimeUnit.SECONDS)
         .readTimeout(timeoutSeconds, TimeUnit.SECONDS)
         .callTimeout(timeoutSeconds, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(true)
+        .retryOnConnectionFailure(false)
+        .addInterceptor { chain ->
+            val provider=settings.routingProvider
+            budget.consume(provider,settings.providerCaps.forProvider(provider),settings.providerLimitPeriods.forProvider(provider))
+            chain.proceed(chain.request()).also { response ->
+                if(response.code==429)budget.cooldown(provider.id,
+                    if(provider==RoutingProvider.GOOGLE)"routes_pro" else "routing",
+                    response.header("Retry-After")?.toLongOrNull()?:60)
+            }
+        }
         .build()
 
 
@@ -107,7 +116,6 @@ class UnifiedRoutingService(
     }
 
     private fun valhalla(oLat: Double, oLon: Double, dLat: Double, dLon: Double, arrival: Long): RouteEstimate {
-        budget.consume(RoutingProvider.VALHALLA, settings.providerCaps.valhalla, settings.providerLimitPeriods.valhalla)
         val base = settings.valhallaBaseUrl.toHttpUrl()
         val body = JSONObject().apply {
             put("locations", JSONArray().apply {
@@ -174,7 +182,6 @@ class UnifiedRoutingService(
     private fun openRouteService(oLat: Double, oLon: Double, dLat: Double, dLon: Double): RouteEstimate {
         val key = keyStore.read(RoutingProvider.OPENROUTESERVICE).orEmpty()
         require(key.isNotBlank()) { "openrouteservice API key is missing." }
-        budget.consume(RoutingProvider.OPENROUTESERVICE, settings.providerCaps.openRouteService, settings.providerLimitPeriods.openRouteService)
         val body = JSONObject().put("coordinates", JSONArray().apply {
             put(JSONArray().put(oLon).put(oLat))
             put(JSONArray().put(dLon).put(dLat))
@@ -209,7 +216,6 @@ class UnifiedRoutingService(
     }
 
     private fun osrm(oLat: Double, oLon: Double, dLat: Double, dLon: Double): RouteEstimate {
-        budget.consume(RoutingProvider.OSRM, settings.providerCaps.osrm, settings.providerLimitPeriods.osrm)
         val base = settings.osrmBaseUrl.trimEnd('/')
         val url = "$base/route/v1/driving/$oLon,$oLat;$dLon,$dLat".toHttpUrl().newBuilder()
             .addQueryParameter("overview", "full")
@@ -236,7 +242,6 @@ class UnifiedRoutingService(
     private fun graphHopper(oLat: Double, oLon: Double, dLat: Double, dLon: Double): RouteEstimate {
         val key = keyStore.read(RoutingProvider.GRAPHHOPPER).orEmpty()
         require(key.isNotBlank()) { "GraphHopper API key is missing." }
-        budget.consume(RoutingProvider.GRAPHHOPPER, settings.providerCaps.graphHopper, settings.providerLimitPeriods.graphHopper)
         val url = okhttp3.HttpUrl.Builder().scheme("https").host("graphhopper.com").addPathSegments("api/1/route")
             .addQueryParameter("point", "$oLat,$oLon")
             .addQueryParameter("point", "$dLat,$dLon")
@@ -264,7 +269,6 @@ class UnifiedRoutingService(
     private fun google(oLat: Double, oLon: Double, dLat: Double, dLon: Double, arrival: Long): RouteEstimate {
         val key = keyStore.read(RoutingProvider.GOOGLE).orEmpty()
         require(key.isNotBlank()) { "Google Routes API key is missing." }
-        budget.consume(RoutingProvider.GOOGLE, settings.providerCaps.google, settings.providerLimitPeriods.google)
         fun compute(departureMillis: Long): RouteEstimate {
             val body = JSONObject().apply {
                 put("origin", waypoint(oLat, oLon))
@@ -299,14 +303,12 @@ class UnifiedRoutingService(
         }
 
         val first = compute((arrival - 30 * 60_000L).coerceAtLeast(System.currentTimeMillis()))
-        budget.consume(RoutingProvider.GOOGLE, settings.providerCaps.google, settings.providerLimitPeriods.google)
         return compute((arrival - first.durationSeconds * 1000L).coerceAtLeast(System.currentTimeMillis()))
     }
 
     private fun here(oLat: Double, oLon: Double, dLat: Double, dLon: Double, arrival: Long): RouteEstimate {
         val key = keyStore.read(RoutingProvider.HERE).orEmpty()
         require(key.isNotBlank()) { "HERE API key is missing." }
-        budget.consume(RoutingProvider.HERE, settings.providerCaps.here, settings.providerLimitPeriods.here)
         val url = okhttp3.HttpUrl.Builder().scheme("https").host("router.hereapi.com").addPathSegments("v8/routes")
             .addQueryParameter("transportMode", "car")
             .addQueryParameter("origin", "$oLat,$oLon")
@@ -345,7 +347,6 @@ class UnifiedRoutingService(
     private fun tomTom(oLat: Double, oLon: Double, dLat: Double, dLon: Double, arrival: Long): RouteEstimate {
         val key = keyStore.read(RoutingProvider.TOMTOM).orEmpty()
         require(key.isNotBlank()) { "TomTom API key is missing." }
-        budget.consume(RoutingProvider.TOMTOM, settings.providerCaps.tomTom, settings.providerLimitPeriods.tomTom)
         val locations = "$oLat,$oLon:$dLat,$dLon"
         val url = okhttp3.HttpUrl.Builder().scheme("https").host("api.tomtom.com")
             .addPathSegments("routing/1/calculateRoute/$locations/json")

@@ -96,7 +96,7 @@ open class TrafficWorker(context:Context,params:WorkerParameters):CoroutineWorke
                         TrafficScheduler.afterPreparation(applicationContext,d,state,delay)
                         return Result.success()
                     }
-                    if(!general && (d.sections.isEmpty() || delay>1000))error("sections")
+                    if(delay>1000 || (!general && d.sections.isEmpty()))error("sections")
                 }
             }
             if(d.sections.isEmpty() && !general && config.motorway)return Result.success()
@@ -175,7 +175,7 @@ open class TrafficWorker(context:Context,params:WorkerParameters):CoroutineWorke
                 catch(_:Exception){continue}
                 checkpoint()
             }
-            if(general && server==null && motorwayComplete && roads.keys.any {it !in reports}) {
+            if(!config.first && general && server==null && motorwayComplete && roads.keys.any {it !in reports}) {
                 fetchLive()
                 val fallback=live
                 if(fallback!=null && fallback.coverage>=99.99999 && active()!=null) {
