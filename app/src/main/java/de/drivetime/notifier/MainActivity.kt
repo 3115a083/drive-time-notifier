@@ -1355,11 +1355,12 @@ class MainActivity : ComponentActivity() {
                 Text(tr(l,"Drive summary","Fahrtübersicht"), style = MaterialTheme.typography.titleMedium)
                 Text(tr(l,"Leave at ","Abfahrt ") + formatClock(departureMillis),
                     style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
-                Text(formatDuration(route.durationSeconds,l) + " · " + "%.1f km".format(route.distanceMeters / 1000.0),
+                HorizontalDivider()
+                Text(tr(l,"Travel time ","Fahrzeit ")+formatDuration(route.durationSeconds,l) + " · " + "%.1f km".format(route.distanceMeters / 1000.0),
                     style = MaterialTheme.typography.titleMedium)
-                if (route.trafficDelaySeconds > 0) Text(tr(l,"Includes traffic delay of ","Davon Verkehr ") +
+                if (route.trafficDelaySeconds > 0) Text(tr(l,"Delay already included: ","Bereits enthaltene Verzögerung: ") +
                     formatDuration(route.trafficDelaySeconds,l), style = MaterialTheme.typography.bodyMedium)
-                Text(tr(l,"Buffer ","Puffer ") + (personal + dynamic) +
+                Text(tr(l,"Total buffer ","Gesamtpuffer ") + (personal + dynamic) +
                     tr(l," min ($personal personal + $dynamic dynamic)",
                          " Min. ($personal persönlich + $dynamic dynamisch)"),
                     style = MaterialTheme.typography.bodyMedium)
@@ -1367,6 +1368,7 @@ class MainActivity : ComponentActivity() {
                     Text(if (expanded) tr(l,"Hide details","Details ausblenden") else tr(l,"Show details","Details anzeigen"))
                 }
                 if (expanded) {
+                    HorizontalDivider()
                     if (!route.forecastRequested) Text(RoutingProvider.entries.firstOrNull { it.id == route.providerId }?.displayName
                         ?: settings.routingProvider.displayName)
                     de.drivetime.notifier.traffic.ForecastSummary(route,l)

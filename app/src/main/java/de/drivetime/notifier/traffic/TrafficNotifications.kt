@@ -54,10 +54,24 @@ object TrafficNotifications {
     }
 
     @SuppressLint("MissingPermission")
-    fun show(c:Context,l:AppLanguage,d:WatchedDrive,text:String) {
+    internal fun test(c:Context,l:AppLanguage,weather:Boolean):Delivery = postWarning {
+        val channel=if(weather) WeatherJobs.channel else CHANNEL
+        val name=if(weather) tr(l,"Route weather","Wetter auf der Strecke") else tr(l,"Traffic alerts","Verkehrswarnungen")
+        c.getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(channel,name,NotificationManager.IMPORTANCE_HIGH))
+        if(!allowed(c,channel))return@postWarning false
+        NotificationManagerCompat.from(c).notify("test-$channel",7404,NotificationCompat.Builder(c,channel)
+            .setSmallIcon(R.drawable.ic_notification).setContentTitle("Test · $name")
+            .setContentText(tr(l,"Local test only. No live warning.","Lokaler Test. Keine echte Warnung."))
+            .setTimeoutAfter(60000).setAutoCancel(true).build())
+        true
+    }
+
+    @SuppressLint("MissingPermission")
+    fun show(c:Context,l:AppLanguage,d:WatchedDrive,text:String):Boolean {
         val manager=c.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL,tr(l,"Motorway alerts","Autobahnwarnungen"),NotificationManager.IMPORTANCE_HIGH))
-        if(!allowed(c))return
+        manager.createNotificationChannel(NotificationChannel(CHANNEL,tr(l,"Traffic alerts","Verkehrswarnungen"),NotificationManager.IMPORTANCE_HIGH))
+        if(!allowed(c) || d.departure<=System.currentTimeMillis())return false
         val intent=Intent(c,MainActivity::class.java).setData(android.net.Uri.Builder().scheme("drivetime").authority("monitor").appendPath(d.id).build()).putExtra(OPEN,true).putExtra("traffic_drive_id",d.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val pending=PendingIntent.getActivity(c,7401,intent,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val recalculate=PendingIntent.getActivity(c,7402,
@@ -73,5 +87,6 @@ object TrafficNotifications {
             .addAction(0,tr(l,"Recalculate route","Strecke neu berechnen"),recalculate)
             .setTimeoutAfter((d.departure-System.currentTimeMillis()).coerceAtLeast(1L)).setOnlyAlertOnce(true).setContentIntent(pending).setAutoCancel(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE).build()
         NotificationManagerCompat.from(c).notify(d.id,7401,notification)
+        return true
     }
 }

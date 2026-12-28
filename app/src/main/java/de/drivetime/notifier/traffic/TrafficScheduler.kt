@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit
 object TrafficScheduler {
     private const val TAG="motorway-checks"
     fun due(departure:Long,lead:Int,now:Long):Long=(departure-lead*60000L-now).coerceAtLeast(0)
-    private fun schedule(context:Context,d:WatchedDrive,s:TrafficState,followUp:Boolean=false,delayOverride:Long?=null) {
+    private suspend fun schedule(context:Context,d:WatchedDrive,s:TrafficState,followUp:Boolean=false,delayOverride:Long?=null) {
         val wm=WorkManager.getInstance(context)
         if(!followUp)WeatherJobs.schedule(context,d,s)
         if(!s.enabled||!d.enabled||d.departure<=System.currentTimeMillis()||d.checkedAt>0) {
@@ -25,7 +25,7 @@ object TrafficScheduler {
             .setInitialDelay(delayOverride ?: (if(d.prepared)due(d.departure,d.leadOverride?:s.leadMinutes,System.currentTimeMillis()) else 0),TimeUnit.MILLISECONDS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build()
-        wm.enqueueUniqueWork("traffic-${d.id}",if(followUp)ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE,request)
+        wm.enqueueUniqueWork("traffic-${d.id}",if(followUp)ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE,request).await()
     }
     suspend fun record(context:Context,request:RouteRequest,route:RouteEstimate,plan:DrivePlan,personalBuffer:Int?=null) = withContext(Dispatchers.IO) {
         try {
@@ -36,7 +36,10 @@ object TrafficScheduler {
                 val id=UUID.nameUUIDFromBytes("${request.origin}\u0000${request.destination}\u0000${request.arrivalMillis}".toByteArray()).toString()
                 if(id in s.deleted)return@update s
                 val old=s.drives.firstOrNull {it.id==id}
-                if(old?.polyline==route.encodedPolyline && old.departure==plan.departureMillis && old.driveSeconds==route.durationSeconds)return@update s
+                if(old!=null && old.polyline==route.encodedPolyline && old.departure==plan.departureMillis &&
+                    old.driveSeconds==route.durationSeconds && old.provider==route.providerId &&
+                    old.bufferMinutes==plan.appliedBufferMinutes && old.baselineMinutes==(route.trafficDelaySeconds/60).toInt() &&
+                    old.personal==minOf(plan.appliedBufferMinutes,personalBuffer?:plan.appliedBufferMinutes))return@update s
                 val pts=if(route.motorwaySpans.isEmpty()) emptyList() else de.drivetime.notifier.routing.PolylineDecoder.decode(route.encodedPolyline)
                 val seeds=buildSet {
                     for(span in route.motorwaySpans) if(span.first>=0 && span.last<pts.size) for(i in span.first until span.last) {
@@ -58,7 +61,7 @@ object TrafficScheduler {
     suspend fun configure(context:Context,enabled:Boolean?=null,lead:Int?=null,threshold:Int?=null) {
         require(lead==null||lead in 1..1440);require(threshold==null||threshold in 1..180)
         val state=TrafficStore(context).update {s->s.copy(enabled=enabled?:s.enabled,leadMinutes=lead?:s.leadMinutes,
-            thresholdMinutes=threshold?:s.thresholdMinutes,drives=s.drives.map {it.copy(revision=UUID.randomUUID().toString(),checkedAt=0,notified=false,reports=emptyMap(),reportTime=0)})}
+            thresholdMinutes=threshold?:s.thresholdMinutes,drives=s.drives.map {it.copy(status=if(it.prepared)"scheduled" else "queued",detail="",weatherStatus=if(lead!=null && it.leadOverride==null)"" else it.weatherStatus,revision=UUID.randomUUID().toString(),checkedAt=0,notified=false,reports=emptyMap(),reportTime=0)})}
         if(!state.enabled)WorkManager.getInstance(context).cancelAllWorkByTag(TAG)
         state.drives.forEach {schedule(context,it,state);if(!state.enabled)TrafficNotifications.cancel(context,it.id)}
     }
@@ -87,7 +90,7 @@ object TrafficScheduler {
         val revision=UUID.randomUUID().toString()
         val state=TrafficStore(context).update {s->s.copy(drives=s.drives.map {d->
             if(d.id!=id || !d.enabled || d.departure<=System.currentTimeMillis() || (d.leadOverride?:s.leadMinutes)==minutes)d
-            else d.copy(leadOverride=minutes,revision=revision,checkedAt=0,reports=emptyMap(),reportTime=0,notified=false,
+            else d.copy(leadOverride=minutes,weatherStatus="",revision=revision,checkedAt=0,reports=emptyMap(),reportTime=0,notified=false,
                 detail="",status=if(!d.prepared)"queued" else if(d.sections.isEmpty())"no_motorways" else "scheduled")
         })}
         state.drives.find {it.revision==revision}?.let {TrafficNotifications.cancel(context,it.id);schedule(context,it,state)}
@@ -99,9 +102,22 @@ object TrafficScheduler {
         })}
         removed.forEach {WeatherJobs.cancel(context,it);WorkManager.getInstance(context).cancelUniqueWork("traffic-$it");TrafficNotifications.cancel(context,it)}
     }
+    suspend fun recoverDelivery(context:Context) {
+        val state=TrafficStore(context).flow.first()
+        if(state.error)return
+        val traffic=state.enabled && TrafficNotifications.allowed(context)
+        val weather=state.weather && TrafficNotifications.allowed(context,WeatherJobs.channel)
+        for(d in state.drives) {
+            if(!d.enabled || d.departure<=System.currentTimeMillis())continue
+            if(traffic && d.needsDeliveryRecovery())retry(context,d.id,d.revision)
+            else if(weather && d.weatherStatus in setOf("blocked","delivery_failed"))
+                WeatherJobs.schedule(context,d,state)
+        }
+    }
+
     suspend fun reconcile(context:Context) {
         val s=TrafficStore(context).flow.first()
         if(!s.error)s.drives.forEach {schedule(context,it,s)}
     }
-    fun afterPreparation(context:Context,d:WatchedDrive,s:TrafficState,delay:Long?=null) = schedule(context,d,s,followUp=true,delayOverride=delay)
+    suspend fun afterPreparation(context:Context,d:WatchedDrive,s:TrafficState,delay:Long?=null) = schedule(context,d,s,followUp=true,delayOverride=delay)
 }

@@ -1,14 +1,16 @@
-## Beta 1.4.1 · Traffic DE
+## 1.4.3-beta · Traffic DE
+
+Test each enabled notification channel locally in traffic settings. Pending checks are not an all-clear. Alerts require a matching disruption or weather hazard. After unblocking a channel, reopen the app to recheck affected upcoming trips.
 
 Weather and traffic notifications are independent. The first estimate uses traffic-aware duration once. Enable forecasts and a suitable source for static routing. Optional Baden-Württemberg roadworks supplement the incident feed. DWD weather checks match frost, ice, snow and heavy rain locally against the route and estimated passage time. Mobilithek is planned for road traffic and potential future public transit feeds. [Scope and sources](docs/WEATHER_AND_TRAFFIC_SCOPE.md)
 
-**Work in progress, 17 December 2026. Full live beta pending.** Use Settings → Traffic data → Sources to reorder and test services. Forecasts and live checks are independent. TomTom, HERE and Google reuse routing credentials and limits. Enable only with appropriate product rights. Tests and recalculations can incur charges. Recalculations send the origin and destination to address search. Save HTTPS server settings offline and test its products before automatic use. [Checks and limitations](docs/TRAFFIC_HANDOVER.md)
+**Work in progress, 28 December 2026. Full live beta pending.** Use Settings → Traffic data → Sources to reorder and test services. Forecasts and live checks are independent. TomTom, HERE and Google reuse routing credentials and limits. Enable only with appropriate product rights. Tests and recalculations can incur charges. Recalculations send the origin and destination to address search. Save HTTPS server settings offline and test its products before automatic use. [Checks and limitations](docs/TRAFFIC_HANDOVER.md)
 
 [API](docs/TRAFFIC_SERVER_API.md) · [Provider](docs/TRAFFIC_PROVIDERS.md) · [QA](docs/TRAFFIC_QUALITY.md)
 
 <p align="center">
 
-## Development: beta 1.4.1
+## Development: 1.4.3-beta
 
 Optional Autobahn traffic monitoring, a journey alert overview and an additional charging source. [Details and limitations](docs/AUTOBAHN_ALERTS.md). Public 1.4.0 remains current; 1.5 is a later release.
 

@@ -46,13 +46,16 @@ open class TrafficWorker(context:Context,params:WorkerParameters):CoroutineWorke
             val candidates=config.incidents.filter {it!="server" || ProviderPolicy.exportable(d.provider)}
             val bw=config.selected("bw") && RegionalWorks.applicable(route)
             val general=bw || candidates.isNotEmpty() || config.selected("google")
-            if(!general && !config.motorway)return Result.success()
-            val due=TrafficScheduler.due(d.departure,d.leadOverride?:state.leadMinutes,System.currentTimeMillis())
+            if(!general && !config.motorway) {
+                store.complete(id,revision,{it.copy(status="no_source")})
+                return Result.success()
+            }
+            fun remaining()=TrafficScheduler.due(d.departure,d.leadOverride?:state.leadMinutes,System.currentTimeMillis())
             val attempted=mutableSetOf<String>()
             var live:LiveReport?=null
             var owner=""
             suspend fun fetchLive(beforeMotorway:Boolean=false) {
-                if(!general || due>1000)return
+                if(!general || remaining()>1000)return
                 stage="reports"
                 for(source in candidates) {
                     if(beforeMotorway && config.motorway && order.indexOf(source)>order.indexOf("motorway"))break
@@ -82,8 +85,8 @@ open class TrafficWorker(context:Context,params:WorkerParameters):CoroutineWorke
                 }
             }
             fetchLive(true)
-            if(!config.motorway && due>1000) {
-                TrafficScheduler.afterPreparation(applicationContext,d,state,due)
+            if(!config.motorway && remaining()>1000) {
+                TrafficScheduler.afterPreparation(applicationContext,d,state,remaining())
                 return Result.success()
             }
             if(!d.prepared && config.motorway && (live?.coverage?:0.0)<99.99999) {
@@ -107,7 +110,7 @@ open class TrafficWorker(context:Context,params:WorkerParameters):CoroutineWorke
                         val merged=(old.sections+found).distinct()
                         require(merged.size<=20000)
                         old.copy(sections=merged,nextPoint=end,prepared=end==points.lastIndex,
-                            status=if(end<points.lastIndex)"identifying" else if(merged.isEmpty())"no_motorways" else "scheduled")
+                            status=if(end<points.lastIndex)"identifying" else if(merged.isEmpty() && !general)"no_motorways" else "scheduled")
                     })
                     start=end
                     if(start<points.lastIndex && android.os.SystemClock.elapsedRealtime()-batchStarted>90000) {
@@ -127,7 +130,10 @@ open class TrafficWorker(context:Context,params:WorkerParameters):CoroutineWorke
                     if(delay>1000 || (!general && d.sections.isEmpty()))error("sections")
                 }
             }
-            if(d.sections.isEmpty() && !general && config.motorway)return Result.success()
+            if(d.sections.isEmpty() && !general && config.motorway) {
+                store.complete(id,revision,{it.copy(status="no_motorways")})
+                return Result.success()
+            }
             if(TrafficScheduler.due(d.departure,d.leadOverride?:state.leadMinutes,System.currentTimeMillis())>1000) {
                 TrafficScheduler.afterPreparation(applicationContext,d,state);return Result.success()
             }
@@ -169,6 +175,25 @@ open class TrafficWorker(context:Context,params:WorkerParameters):CoroutineWorke
             val timestamp=if(fresh)d.reportTime else now
             val deadline=android.os.SystemClock.elapsedRealtime()+120000
             var previouslySent=d.notified
+            var retryDelivery=false
+            suspend fun saveResult(next:WatchedDrive, message:String?, send:Boolean) {
+                // complete revalidates the revision and departure under the store lock.
+                store.complete(id,revision,{ current ->
+                    val updated=current.copy(reports=next.reports,reportTime=next.reportTime,
+                        checkedAt=next.checkedAt,status=next.status,detail=next.detail,notified=next.notified)
+                    val saved=if(message!=null && send) {
+                        val result=postWarning { TrafficNotifications.show(applicationContext,lang,updated,message) }
+                        retryDelivery=result==Delivery.FAILED
+                        updated.deliveryResult(result)
+                    } else {
+                        if(message==null && previouslySent && next.checkedAt>0)
+                            TrafficNotifications.cancel(applicationContext,id)
+                        updated
+                    }
+                    previouslySent=saved.notified
+                    saved
+                })
+            }
             suspend fun checkpoint() {
                 if(server!=null && (owner !in config.incidents || order!=config.order || server.expires<=System.currentTimeMillis()))error("reports")
                 val missing=roads.keys-reports.keys
@@ -208,22 +233,13 @@ open class TrafficWorker(context:Context,params:WorkerParameters):CoroutineWorke
                 }.orEmpty()
                 val detail=etaNote+intensity+provenance+worksNote+(if(significant && assessment.details.isNotEmpty())
                     TrafficNotifications.message(lang,d,assessment,server!=null,server?.eta?:google?.seconds,compact=false)+"\n"+source+"\n" else "")+partial+coverage
-                val allowed=runCatching {TrafficNotifications.allowed(applicationContext)}.getOrDefault(false)
-                var deliveryFailed=false
-                val changed=d.detail!=detail
-                store.complete(id,revision,{it.copy(reports=reports.filterKeys {it!="server" && it!="bw"},reportTime=timestamp,
-                    status=if(missing.isEmpty() && complete) {if(significant)"warning" else "checked"} else if(retryable())"partial_retry" else "partial",
-                    checkedAt=if(missing.isEmpty() && complete)System.currentTimeMillis() else 0,
-                    notified=significant && allowed,detail=detail)}, {next->
-                    if(significant && allowed && (!previouslySent || changed)) {
-                        try {TrafficNotifications.show(applicationContext,lang,next,TrafficNotifications.message(lang,d,assessment,server!=null,server?.eta?:google?.seconds))}
-                        catch(_:RuntimeException){deliveryFailed=true}
-                    } else if(!significant && previouslySent && missing.isEmpty() && complete) {
-                        TrafficNotifications.cancel(applicationContext,id)
-                    }
-                })
-                if(deliveryFailed)store.complete(id,revision,{it.copy(notified=false)})
-                previouslySent=significant && allowed && !deliveryFailed
+                val finished=missing.isEmpty() && complete
+                val next=d.copy(reports=reports.filterKeys {it!="server" && it!="bw"},reportTime=timestamp,
+                    status=if(finished) {if(significant)"warning" else "checked"} else if(retryable())"partial_retry" else "partial",
+                    checkedAt=if(finished)System.currentTimeMillis() else 0,
+                    notified=previouslySent && (significant || !finished),detail=detail)
+                val message=if(significant) TrafficNotifications.message(lang,d,assessment,server!=null,server?.eta?:google?.seconds) else null
+                saveResult(next,message,!previouslySent || d.detail!=detail)
                 d=d.copy(detail=detail)
             }
             if(server!=null && roads.isNotEmpty())checkpoint()
@@ -243,16 +259,17 @@ open class TrafficWorker(context:Context,params:WorkerParameters):CoroutineWorke
                     val assessment=TrafficPolicy.combine(reports.values.flatten()+fallback.hits)
                     val warn=assessment.significant(d.baselineMinutes,d.bufferMinutes,state.thresholdMinutes)
                     val message=if(warn)TrafficNotifications.message(lang,d,assessment,true) else fallback.source+" · 100% "
-                    val allowed=warn && TrafficNotifications.allowed(applicationContext)
-                    store.complete(id,revision,{it.copy(checkedAt=System.currentTimeMillis(),notified=allowed,
-                        detail=if(warn) TrafficNotifications.message(lang,d,assessment,true,compact=false)+"\n"+fallback.source+" / Autobahn GmbH" else message,status=if(warn)"warning" else "checked")},{next->
-                        if(allowed)TrafficNotifications.show(applicationContext,lang,next,message)
-                    })
+                    val next=d.copy(checkedAt=System.currentTimeMillis(),notified=false,
+                        detail=if(warn) TrafficNotifications.message(lang,d,assessment,true,compact=false)+"\n"+fallback.source+" / Autobahn GmbH" else message,
+                        status=if(warn)"warning" else "checked")
+                    saveResult(next,message.takeIf {warn},true)
+                    if(retryDelivery && retryable())return Result.retry()
                     return Result.success()
                 }
             }
             if(complete && roads.keys.all {it in reports}) {
                 if(roads.isEmpty() || fresh)checkpoint()
+                if(retryDelivery && retryable())return Result.retry()
                 return Result.success()
             }
             checkpoint()

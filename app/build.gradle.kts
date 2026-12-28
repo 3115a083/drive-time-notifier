@@ -11,8 +11,8 @@ android {
         applicationId = "de.drivetime.notifier"
         minSdk = 26
         targetSdk = 35
-        versionCode = 25
-        versionName = "1.4.2-beta"
+        versionCode = 26
+        versionName = "1.4.3-beta"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
         manifestPlaceholders["appLabel"] = "Drive Time Notifier"

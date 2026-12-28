@@ -1,14 +1,16 @@
-## Beta 1.4.1 · Traffic DE
+## 1.4.3-beta · Traffic DE
+
+In den Verkehrseinstellungen kannst du beide aktiven Benachrichtigungskanäle lokal testen. Eine geplante Prüfung ist noch keine Entwarnung. Die App warnt bei passenden Störungen oder Wettergefahren. Nach Freigabe eines gesperrten Kanals öffne die App erneut, um betroffene bevorstehende Fahrten neu zu prüfen.
 
 Wetterwarnungen und Verkehrsmeldungen lassen sich unabhängig schalten. Bei der ersten Planung zählt die prognostizierte Fahrtdauer einschließlich Verkehr einmal. Für statische Dienste Zusatzprognose und passende Quelle aktivieren. Regionale Baustellen in Baden-Württemberg sind optional. [Umfang, Quellen und künftige Mobilithek-Anbindung](docs/WEATHER_AND_TRAFFIC_SCOPE.md)
 
-**Entwicklungsstand vom 17.12.2026, noch keine vollständige Live-Beta.** Unter Einstellungen → Verkehrsdaten → Quellen lassen sich Dienste sortieren und einzeln prüfen. Prognose und Live-Prüfung sind unabhängig. TomTom, HERE und Google verwenden die Schlüssel und Limits aus den Routing-Einstellungen. Nur bei passendem Tarif aktivieren. Auch Tests und Neuberechnungen können Kosten auslösen. Bei Neuberechnungen gehen Start und Ziel an die Adresssuche. Der eigene HTTPS-Server lässt sich offline speichern. Für die automatische Nutzung seine Produkte testen. [Prüfstand und Einschränkungen](docs/TRAFFIC_HANDOVER.md)
+**Entwicklungsstand vom 28.12.2026, noch keine vollständige Live-Beta.** Unter Einstellungen → Verkehrsdaten → Quellen lassen sich Dienste sortieren und einzeln prüfen. Prognose und Live-Prüfung sind unabhängig. TomTom, HERE und Google verwenden die Schlüssel und Limits aus den Routing-Einstellungen. Nur bei passendem Tarif aktivieren. Auch Tests und Neuberechnungen können Kosten auslösen. Bei Neuberechnungen gehen Start und Ziel an die Adresssuche. Der eigene HTTPS-Server lässt sich offline speichern. Für die automatische Nutzung seine Produkte testen. [Prüfstand und Einschränkungen](docs/TRAFFIC_HANDOVER.md)
 
 [API](docs/TRAFFIC_SERVER_API.md) · [Provider](docs/TRAFFIC_PROVIDERS.md) · [QA](docs/TRAFFIC_QUALITY.md)
 
 <p align="center">
 
-## Entwicklung: Beta 1.4.1
+## Entwicklung: 1.4.3-beta
 
 Optionale Autobahn-Stauprüfung mit Glockenübersicht und zusätzlicher Ladepunktquelle. [Bedienung, Datenfluss und Grenzen](docs/AUTOBAHN_ALERTS.md). Die öffentliche Version bleibt 1.4.0; 1.5 folgt erst nach Abnahme.
 

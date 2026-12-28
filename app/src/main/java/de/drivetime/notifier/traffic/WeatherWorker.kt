@@ -55,29 +55,29 @@ internal object WeatherJobs {
         WorkManager.getInstance(c).cancelUniqueWork("weather-$id")
         NotificationManagerCompat.from(c).cancel(id,7403)
     }
-    fun schedule(c:Context,d:WatchedDrive,s:TrafficState){
+    suspend fun schedule(c:Context,d:WatchedDrive,s:TrafficState){
         if(!s.weather || !d.enabled || d.departure<=System.currentTimeMillis()){
             cancel(c,d.id)
             return
         }
-        if(d.weatherStatus.isNotEmpty() && d.weatherStatus!="failed")return
+        if(d.weatherStatus !in setOf("","failed","blocked","delivery_failed"))return
         NotificationManagerCompat.from(c).cancel(d.id,7403)
         val request=OneTimeWorkRequestBuilder<WeatherWorker>()
             .setInputData(workDataOf("id" to d.id,"key" to key(d)))
             .setInitialDelay(TrafficScheduler.due(d.departure,d.leadOverride?:s.leadMinutes,System.currentTimeMillis()),TimeUnit.MILLISECONDS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build()
-        WorkManager.getInstance(c).enqueueUniqueWork("weather-${d.id}",ExistingWorkPolicy.REPLACE,request)
+        WorkManager.getInstance(c).enqueueUniqueWork("weather-${d.id}",ExistingWorkPolicy.REPLACE,request).await()
     }
     suspend fun configure(c:Context,value:Boolean){
         val s=TrafficStore(c).update {it.copy(weather=value,drives=it.drives.map {d->d.copy(weatherStatus="")})}
         s.drives.forEach {schedule(c,it,s)}
     }
     @SuppressLint("MissingPermission")
-    fun show(c:Context,l:AppLanguage,d:WatchedDrive,events:Set<WeatherHazard>) {
+    fun show(c:Context,l:AppLanguage,d:WatchedDrive,events:Set<WeatherHazard>):Boolean {
         val manager=c.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(channel,tr(l,"Route weather","Wetter auf der Strecke"),NotificationManager.IMPORTANCE_HIGH))
-        if(!TrafficNotifications.allowed(c,channel))return
+        if(!TrafficNotifications.allowed(c,channel) || d.departure<=System.currentTimeMillis())return false
         val title=tr(l,"Weather warning","Wetterwarnung")
         val risks=events.joinToString(", "){tr(l,it.en,it.de)}+tr(l," reported along your route"," auf der Strecke gemeldet!")
         val message=TrafficNotifications.journey(l,d)+"\n"+risks+"\n"+tr(l,"Allow extra travel time and drive carefully.","Planen Sie mehr Fahrtzeit ein und fahren Sie vorsichtig.")+" · DWD"
@@ -89,6 +89,7 @@ internal object WeatherJobs {
             .setStyle(NotificationCompat.BigTextStyle().bigText(message)).setContentIntent(pending)
             .setTimeoutAfter((d.departure-System.currentTimeMillis()).coerceAtLeast(1))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setOnlyAlertOnce(true).setAutoCancel(true).build())
+        return true
     }
 }
 
@@ -104,18 +105,20 @@ class WeatherWorker(context:Context,params:WorkerParameters):CoroutineWorker(con
                 it.departure>System.currentTimeMillis() && WeatherJobs.key(it)==key}
         }
         val d=current()?:return@withContext Result.success()
-        if(d.weatherStatus.isNotEmpty() && d.weatherStatus!="failed")return@withContext Result.success()
+        if(d.weatherStatus !in setOf("","failed","blocked","delivery_failed"))return@withContext Result.success()
         try {
             val points=PolylineDecoder.decode(d.polyline).map {RoadPoint(it.latitude,it.longitude)}
             require(points.size in 2..40000)
             val events=WeatherAlerts.match(points,d.departure,d.driveSeconds?.times(1000)?: (d.arrival-d.departure),DwdWarnings.load())
             val language=SettingsStore(c).flow.first().language
             ensureActive()
+            var outcome=Delivery.POSTED
             store.weatherResult(id,key,events.joinToString(","){it.name}.ifEmpty {"clear"}){
-                if(events.isNotEmpty())WeatherJobs.show(c,language,d,events)
+                if(events.isNotEmpty())outcome=postWarning { WeatherJobs.show(c,language,d,events) }
+                outcome
             }
-            Result.success()
+            if(outcome==Delivery.FAILED && runAttemptCount<2 && d.departure>System.currentTimeMillis()+30000) Result.retry() else Result.success()
         }catch(e:CancellationException){throw e}
-        catch(_:Exception){if(runAttemptCount<2 && d.departure>System.currentTimeMillis()+30000)Result.retry() else {store.weatherResult(id,key,"failed"){};Result.failure()}}
+        catch(_:Exception){if(runAttemptCount<2 && d.departure>System.currentTimeMillis()+30000)Result.retry() else {store.weatherResult(id,key,"failed"){Delivery.POSTED};Result.failure()}}
     }
 }

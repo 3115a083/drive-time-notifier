@@ -12,6 +12,36 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class TrafficPersistenceTest {
+    @Test fun onlyUnsentUpcomingWarningsAreRequeuedAfterGrant()=runBlocking {
+        val instrumentation=InstrumentationRegistry.getInstrumentation()
+        val c=instrumentation.targetContext
+        if(android.os.Build.VERSION.SDK_INT>=33)
+            instrumentation.uiAutomation.grantRuntimePermission(c.packageName,android.Manifest.permission.POST_NOTIFICATIONS)
+        val store=TrafficStore(c)
+        val before=store.flow.first()
+        val now=System.currentTimeMillis()
+        val blocked=WatchedDrive("delivery-recovery",origin="A",destination="B",departure=now+7200000,
+            arrival=now+8000000,baselineMinutes=0,bufferMinutes=5,polyline="",prepared=true,
+            sections=listOf(MotorwaySection("A3",listOf(RoadPoint(50.0,8.0),RoadPoint(50.01,8.0)))),
+            checkedAt=now,status="warning",notified=false)
+        val posted=blocked.copy(id="posted",notified=true)
+        val expired=blocked.copy(id="expired",departure=now-1)
+        try {
+            store.update {TrafficState(enabled=true,drives=listOf(blocked,posted,expired),ready=true)}
+            TrafficScheduler.recoverDelivery(c)
+            val after=store.flow.first().drives
+            assertNotEquals(blocked.revision,after.first().revision)
+            assertEquals(0L,after.first().checkedAt)
+            assertEquals(listOf(posted,expired),after.drop(1))
+            TrafficScheduler.recoverDelivery(c)
+            assertEquals(after,store.flow.first().drives)
+        } finally {
+            WorkManager.getInstance(c).cancelUniqueWork("traffic-"+blocked.id).result.get()
+            store.update {before}
+        }
+        Unit
+    }
+
     @Test fun schedulingDisableDeleteAndStaleResults()=runBlocking {
         val c=InstrumentationRegistry.getInstrumentation().targetContext
         val store=TrafficStore(c);val now=System.currentTimeMillis()

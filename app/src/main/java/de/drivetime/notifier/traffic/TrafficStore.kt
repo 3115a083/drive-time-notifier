@@ -72,15 +72,19 @@ class TrafficStore(context:Context) {
         data.edit {p->result=transform(TrafficCodec.decode(p[key]));p[key]=TrafficCodec.encode(result).also {require(it.length<=24*1024*1024) {"Traffic storage limit reached"}}}
         result
     } }
-    internal suspend fun weatherResult(id:String,token:String,status:String,notify:()->Unit) {
+    internal suspend fun weatherResult(id:String,token:String,status:String,notify:()->Delivery) {
         mutex.withLock {
             data.edit {p->
                 val state=TrafficCodec.decode(p[key])
                 if(!state.weather)return@edit
                 val d=state.drives.firstOrNull {it.id==id && it.enabled && it.departure>System.currentTimeMillis()}?:return@edit
                 if(WeatherJobs.key(d)!=token)return@edit
-                notify()
-                p[key]=TrafficCodec.encode(state.copy(drives=state.drives.map {if(it.id==id)it.copy(weatherStatus=status) else it}))
+                val saved=when(notify()) {
+                    Delivery.POSTED -> status
+                    Delivery.BLOCKED -> "blocked"
+                    Delivery.FAILED -> "delivery_failed"
+                }
+                p[key]=TrafficCodec.encode(state.copy(drives=state.drives.map {if(it.id==id)it.copy(weatherStatus=saved) else it}))
             }
         }
     }

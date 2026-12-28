@@ -12,10 +12,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.ui.graphics.Color
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -102,6 +103,20 @@ fun TrafficPreferences(language:AppLanguage) {
         }
         Text(tr(language,"Default: 60 minutes before departure, 10 minutes possible lateness beyond the buffer. Closures and congestion without a reliable duration produce a risk warning. Android power saving or missing internet can delay the check. Current reports are not a forecast.",
             "Vorgabe: 60 Minuten vor Abfahrt, 10 Minuten mögliche Verspätung über den Puffer hinaus. Sperrungen und Staus ohne zuverlässige Dauer ergeben eine Risikowarnung. Android-Energiesparen oder fehlendes Internet können die Prüfung verzögern. Aktuelle Meldungen sind keine Prognose."),style=MaterialTheme.typography.bodySmall)
+        var testResult by remember { mutableStateOf("") }
+        for(weather in listOf(false,true)) {
+            if(if(weather) state.weather else state.enabled) {
+                OutlinedButton(onClick={
+                    testResult=when(TrafficNotifications.test(context,language,weather)){
+                        Delivery.POSTED -> tr(language,"Test sent to Android.","Test an Android übergeben.")
+                        Delivery.BLOCKED -> tr(language,"Channel blocked in Android.","Kanal in Android gesperrt.")
+                        Delivery.FAILED -> tr(language,"Could not send test.","Test konnte nicht gesendet werden.")
+                    }
+                }) { Text(if(weather) tr(language,"Test weather notification","Wetterbenachrichtigung testen")
+                    else tr(language,"Test traffic notification","Verkehrsbenachrichtigung testen")) }
+            }
+        }
+        if(testResult.isNotEmpty())Text(testResult,style=MaterialTheme.typography.bodyMedium)
         if((state.enabled&&!remember(permissionTick) {TrafficNotifications.allowed(context)}) || (state.weather&&!remember(permissionTick){TrafficNotifications.allowed(context,WeatherJobs.channel)})) {
             Text(tr(language,"Notifications are disabled. Enable them to receive warnings.","Benachrichtigungen sind gesperrt. Aktiviere sie, um Warnungen zu erhalten."),color=MaterialTheme.colorScheme.error)
             TextButton(onClick={context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,context.packageName))}) {
@@ -119,6 +134,14 @@ fun TrafficBell(language:AppLanguage,openInitially:Boolean=false,initialDrive:St
     val state by store.flow.collectAsState(initial=TrafficState())
     var open by rememberSaveable {mutableStateOf(openInitially)}
     var target by rememberSaveable {mutableStateOf(initialDrive)}
+    val scope=rememberCoroutineScope()
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        scope.launch {
+            try { TrafficScheduler.recoverDelivery(context.applicationContext) }
+            catch(e:CancellationException){throw e}
+            catch(e:Exception){de.drivetime.notifier.automation.AutomationRunLog.add(context,"traffic","recovery-failed",e.javaClass.simpleName)}
+        }
+    }
     LaunchedEffect(state.drives,state.ready){
         if(!state.ready||state.drives.isEmpty())return@LaunchedEffect
         val now=System.currentTimeMillis()
@@ -131,13 +154,20 @@ fun TrafficBell(language:AppLanguage,openInitially:Boolean=false,initialDrive:St
 }
 
 private fun checkTime(d:WatchedDrive,s:TrafficState)=d.departure-(d.leadOverride?:s.leadMinutes)*60000L
-private fun statusLevel(d:WatchedDrive)=when(d.status){
-    "failed"->2
-    "checked","warning"->0
-    "scheduled"->if(d.prepared)0 else 1
-    else->1
+internal fun monitorLabel(d:WatchedDrive,l:AppLanguage):String = when {
+    d.needsDeliveryRecovery() -> tr(l,"Warning not sent","Warnung nicht gesendet")
+    d.status=="checked" && d.checkedAt>0 -> tr(l,"No significant delay","Keine erhebliche Verzögerung")
+    d.notified -> tr(l,"Warning sent to Android","Warnung an Android übergeben")
+    d.status=="no_source" -> tr(l,"No applicable source","Keine passende Quelle")
+    d.status=="no_motorways" -> tr(l,"No motorway found","Keine Autobahn erkannt")
+    d.status.startsWith("failed") || d.status.startsWith("partial") -> tr(l,"Check incomplete","Prüfung unvollständig")
+    else -> tr(l,"Check pending","Prüfung ausstehend")
 }
+
 private fun stageText(d:WatchedDrive,l:AppLanguage):String = when(d.status) {
+    "no_source"->monitorLabel(d,l)
+    "blocked"->tr(l,"Traffic notifications blocked in Android.","Verkehrsbenachrichtigungen in Android gesperrt.")+"\n"+d.detail
+    "delivery_failed"->monitorLabel(d,l)+"\n"+d.detail
     "checked"->d.detail+tr(l,"Checked: no significant matching report.","Geprüft: keine erhebliche passende Meldung.")
     "warning","partial","partial_retry"->d.detail
     "failed","failed_retry"->when(d.detail){
@@ -158,18 +188,24 @@ private fun TrafficDialog(language:AppLanguage,state:TrafficState,selected:Strin
     val drives=state.drives.filter {it.enabled && it.departure>System.currentTimeMillis()}.sortedWith(compareBy({checkTime(it,state)},{it.departure},{it.id}))
     val detail=drives.find {it.id==selected}
     @Composable fun badge(d:WatchedDrive){
-        val level=statusLevel(d)
-        val label=if(level==0)tr(language,"Section search complete","Abschnittssuche abgeschlossen")
-            else if(d.prepared && d.sections.isNotEmpty())tr(language,"Retry traffic check","Stauprüfung wiederholen")
-            else tr(language,"Retry motorway search","Abschnittssuche wiederholen")
-        val icon=when(level){0->Icons.Outlined.CheckCircle;1->Icons.Outlined.HelpOutline;else->Icons.Outlined.Cancel}
-        val color=when(level){0->Color(0xff258449);1->Color(0xffac7800);else->MaterialTheme.colorScheme.error}
-        if(level==0)Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){Icon(icon,label,tint=color)}
-        else IconButton(enabled=state.enabled,onClick={perform {TrafficScheduler.retry(context,d.id,d.revision)}}){Icon(icon,label,tint=color)}
+        val retry=d.status in setOf("failed","partial","delivery_failed","blocked") || d.needsDeliveryRecovery()
+        val icon=when {
+            retry -> Icons.Outlined.Cancel
+            d.notified -> Icons.Outlined.WarningAmber
+            d.status=="checked" && d.checkedAt>0 -> Icons.Outlined.CheckCircle
+            else -> Icons.Outlined.Schedule
+        }
+        if(retry) {
+            val label=if(d.prepared || d.needsDeliveryRecovery())tr(language,"Retry traffic check","Stauprüfung wiederholen")
+                else tr(language,"Retry motorway search","Abschnittssuche wiederholen")
+            IconButton(onClick={perform {TrafficScheduler.retry(context,d.id,d.revision)}}){
+                Icon(icon,label,tint=MaterialTheme.colorScheme.error)
+            }
+        } else Icon(icon,null,tint=MaterialTheme.colorScheme.primary)
     }
     Dialog(onDismissRequest={if(detail!=null)select(null) else onDismiss()},properties=DialogProperties(usePlatformDefaultWidth=false)) {
         Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background) {
-            Column(Modifier.safeDrawingPadding().padding(horizontal=14.dp)) {
+            Column(Modifier.safeDrawingPadding().padding(horizontal=16.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     Text(if(detail==null)tr(language,"Monitored journeys","Überwachte Fahrten") else
                         tr(language,"Journey details","Fahrtdetails"),Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)
@@ -185,7 +221,15 @@ private fun TrafficDialog(language:AppLanguage,state:TrafficState,selected:Strin
                                 tr(language,"Departure ","Abfahrt ")+stamp(d.departure),
                                 tr(language,"Delete journey","Fahrt löschen"),
                                 { select(d.id) }, { deletion=d.id }, { if(state.enabled) badge(d) }) {
-                                TextButton(onClick={select(d.id)}){Text(tr(language,"Show more","Mehr anzeigen"))}
+                                if(state.enabled) Text(monitorLabel(d,language),style=MaterialTheme.typography.labelLarge)
+                                if(state.weather) Text(when(d.weatherStatus){
+                                    ""->tr(language,"Weather pending","Wetterprüfung ausstehend")
+                                    "clear"->tr(language,"No weather warning","Keine Wetterwarnung")
+                                    "failed"->tr(language,"Weather check failed","Wetterprüfung fehlgeschlagen")
+                                    "blocked","delivery_failed"->tr(language,"Weather warning not sent","Wetterwarnung nicht gesendet")
+                                    else->tr(language,"Weather warning","Wetterwarnung")
+                                },style=MaterialTheme.typography.labelLarge)
+                                Text(tr(language,"Check ","Prüfung ")+stamp(checkTime(d,state)),style=MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
@@ -194,12 +238,13 @@ private fun TrafficDialog(language:AppLanguage,state:TrafficState,selected:Strin
                     val g=journeyGeometry(d)
                     LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         item {TextButton(onClick={select(null)}) {Text(tr(language,"All journeys","Alle Fahrten"))}}
-                        item {Text("${shortAddress(d.origin)} → ${shortAddress(d.destination)}",style=MaterialTheme.typography.titleMedium)
+                        item {Text("${d.origin} → ${d.destination}",style=MaterialTheme.typography.titleMedium)
                             Text(tr(language,"Departure: ","Abfahrt: ")+stamp(d.departure))}
                         item {if(g!=null)JourneyMap(g,language) else LinearProgressIndicator()}
                         if(state.weather)item {
                             val label=when(d.weatherStatus){
                                 ""->tr(language,"Scheduled","Geplant")
+                                "blocked","delivery_failed"->tr(language,"Warning not sent. Check Android notification settings.","Warnung nicht gesendet. Android-Benachrichtigungen prüfen.")
                                 "failed"->tr(language,"Check failed","Prüfung fehlgeschlagen")
                                 "clear"->tr(language,"No matching warning","Keine passende Warnung")
                                 else->WeatherHazard.entries.filter {it.name in d.weatherStatus.split(",")}.joinToString {tr(language,it.en,it.de)}
@@ -207,6 +252,12 @@ private fun TrafficDialog(language:AppLanguage,state:TrafficState,selected:Strin
                             Text(tr(language,"Weather","Wetter")+" · DWD · "+label)
                         }
                         if(state.enabled)item {Row(verticalAlignment=Alignment.CenterVertically){badge(d);Text(stageText(d,language))}}
+                        if(d.status=="blocked" || d.weatherStatus=="blocked")item {
+                            OutlinedButton(onClick={
+                                context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                    .putExtra(Settings.EXTRA_APP_PACKAGE,context.packageName))
+                            }) { Text(tr(language,"Notification settings","Benachrichtigungseinstellungen")) }
+                        }
                         item {Text(tr(language,"Planned check: ","Geplante Prüfung: ")+stamp(checkTime(d,state)))
                             if(d.checkedAt>0) Text(tr(language,"Last checked: ","Zuletzt geprüft: ")+stamp(d.checkedAt))
                             NumberDraftField(d.leadOverride?:state.leadMinutes,tr(language,"Minutes before departure","Minuten vor Abfahrt"),1,1440,d.id){v->perform {TrafficScheduler.setLead(context,d.id,v)}}}

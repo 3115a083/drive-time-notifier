@@ -69,6 +69,22 @@ class TrafficUiTest {
             assertEquals(before,runBlocking {store.flow.first()})
         } finally {TrafficNotifications.cancel(c,TEST_DRIVE)}
     }
+    @Test fun localTestsUseIndependentChannelsWithoutLiveIncidents() {
+        val instrumentation=InstrumentationRegistry.getInstrumentation()
+        val c=instrumentation.targetContext
+        if(android.os.Build.VERSION.SDK_INT>=33)
+            instrumentation.uiAutomation.grantRuntimePermission(c.packageName,android.Manifest.permission.POST_NOTIFICATIONS)
+        val manager=c.getSystemService(android.app.NotificationManager::class.java)
+        val channels=setOf("motorway_alerts",WeatherJobs.channel)
+        try {
+            for(weather in listOf(false,true))
+                assertEquals(Delivery.POSTED,TrafficNotifications.test(c,AppLanguage.GERMAN,weather))
+            compose.waitUntil(10000) {
+                manager.activeNotifications.filter {it.id==7404}.map {it.notification.channelId}.toSet()==channels
+            }
+        } finally { channels.forEach {manager.cancel("test-$it",7404)} }
+    }
+
     @Test fun bellShowsSavedJourneyAndDeleteRemovesIt() {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val store=TrafficStore(context)
@@ -87,7 +103,8 @@ class TrafficUiTest {
             assertTrue(device.takeScreenshot(screenshot))
             device.executeShellCommand("cp ${screenshot.absolutePath} /data/local/tmp/traffic-overview.png")
             compose.onAllNodes(isToggleable()).assertCountEquals(0)
-            compose.onNodeWithText("Mehr anzeigen").performClick()
+            compose.onNodeWithText("Prüfung ausstehend").assertIsDisplayed()
+            compose.onNodeWithText("Start → Ziel").performClick()
             val list=compose.onNode(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.ScrollToIndex))
             compose.waitUntil(10000) {
                 runCatching {list.performScrollToNode(hasText("A40",substring=true))}.isSuccess

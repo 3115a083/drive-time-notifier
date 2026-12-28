@@ -1,4 +1,6 @@
-## Beta 1.4.1 · Traffic DE
+## 1.4.3-beta · Traffic DE
+
+Separate local notification tests, recoverable blocked alerts, accurate check states and revised trip cards. Version code 26.
 
 Added independent DWD weather warnings, regional MobiData BW roadworks, service categories and first-plan traffic ETA reuse. Google intensity and pessimistic scenarios are optional additional calls. Mobilithek moved to the roadmap.
 
@@ -8,7 +10,7 @@ Unreleased development snapshot. Added ordered traffic cards, offline HTTPS conf
 
 # Changelog
 
-## 1.4.1 beta (2026-12-08)
+## 1.4.3-beta beta (2026-12-08)
 
 - Optional Autobahn traffic monitoring, default check 60 minutes before departure, with per-trip switches and deletion in the bell overview.
 - Directed motorway matching, buffer-aware risk warnings, bounded background work and explicit missing-data states.
@@ -43,7 +45,7 @@ Walking and cycling are planned for the next major feature release and are not e
 - Preserve endpoint order, skip temporarily failing endpoints and bound enrichment to two sequential HTTP attempts within 60 seconds.
 
 
-## 1.4.1, development
+## 1.4.3-beta, development
 
 - Display service order outside cards, bundled service images, persistent health and last response time.
 - Add optional encrypted, endpoint-scoped header authentication for Photon, Overpass, OSRM and Valhalla.

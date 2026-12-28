@@ -303,17 +303,17 @@ internal fun JourneyRow(title: String, date: String, deleteLabel: String,
                         open: () -> Unit, remove: () -> Unit,
                         badge: @Composable () -> Unit = {},
                         extra: @Composable () -> Unit) {
-    OutlinedCard(Modifier.fillMaxWidth().clickable(onClick = open)) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            badge()
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 3,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                Text(date, style = MaterialTheme.typography.bodyMedium)
-                extra()
+    OutlinedCard(onClick = open, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(date, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            HorizontalDivider()
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                badge()
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) { extra() }
+                IconButton(onClick = remove) { Icon(Icons.Outlined.Delete, deleteLabel) }
             }
-            IconButton(onClick = remove) { Icon(Icons.Outlined.Delete, deleteLabel) }
         }
     }
 }
