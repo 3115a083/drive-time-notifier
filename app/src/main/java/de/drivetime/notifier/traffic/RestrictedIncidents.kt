@@ -3,7 +3,7 @@ package de.drivetime.notifier.traffic
 import org.json.JSONObject
 import kotlin.math.*
 
-/** Offline decoding only. No transport, entitlement or redistribution is implied. */
+/** Decoders shared by explicit tests and scheduled checks. */
 internal object RestrictedIncidents {
     fun boxes(route:List<RoadPoint>):List<List<Double>> {
         require(route.size in 2..12000)
@@ -48,19 +48,26 @@ internal object RestrictedIncidents {
         return (0 until array.length()).mapNotNull {i->
             val row=array.getJSONObject(i)
             val props=row.getJSONObject("properties")
-            require(now-props.time("lastReportTime") in -30000..300000L)
+            fun instant(field:String)=if(props.isNull(field)) null else
+                java.time.OffsetDateTime.parse(props.getString(field)).toInstant().toEpochMilli()
+            if((instant("endTime")?:Long.MAX_VALUE)<=now || (instant("startTime")?:Long.MIN_VALUE)>now)return@mapNotNull null
+            instant("lastReportTime")?.let {require(it<=now+30000)}
             val g=row.getJSONObject("geometry")
-            require(g.getString("type")=="LineString")
+
             val coords=g.getJSONArray("coordinates")
-            require(coords.length() in 2..12000)
-            val points=List(coords.length()){val p=coords.getJSONArray(it);RoadPoint(p.getDouble(1),p.getDouble(0))}
+            val points=if(g.getString("type")=="Point") {
+                listOf(RoadPoint(coords.getDouble(1),coords.getDouble(0)))
+            } else {
+            require(g.getString("type")=="LineString" && coords.length() in 2..12000)
+            List(coords.length()){val p=coords.getJSONArray(it);RoadPoint(p.getDouble(1),p.getDouble(0))}
+            }
             val minutes=if(props.isNull("delay"))null else ((props.integer("delay")+59)/60).toInt()
             val category=props.getInt("iconCategory")
             TrafficIncident("tomtom:"+props.getString("id"),"TomTom #$category",points,minutes,category==8,category==6)
         }.distinctBy {it.id}
     }
     fun here(j:JSONObject,now:Long):List<TrafficIncident> {
-        require(now-j.time("sourceUpdated") in -30000..300000L)
+        require(now-java.time.OffsetDateTime.parse(j.getString("sourceUpdated")).toInstant().toEpochMilli() in -30000..300000L)
         val results=j.getJSONArray("results")
         require(results.length()<=500)
         return List(results.length()){i->
@@ -76,7 +83,7 @@ internal object RestrictedIncidents {
                     require(points.size<=12000)
                 }
             }
-            require(points.size>=2)
+            require(points.isNotEmpty())
             TrafficIncident("here:"+detail.getString("id"),"HERE",points,null,
                 detail.optBoolean("roadClosed"),detail.optString("type")=="congestion")
         }

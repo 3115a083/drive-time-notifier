@@ -55,6 +55,38 @@ fun TrafficPreferences(language:AppLanguage) {
     }
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
         TrafficSources(language)
+        HorizontalDivider()
+        Text(tr(language,"Weather · Germany","Wetter · Deutschland"),style=MaterialTheme.typography.titleSmall)
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            Text(tr(language,"Weather notifications","Wetterwarnungen"),Modifier.weight(1f))
+            Switch(checked=state.weather,enabled=state.ready&&!state.error,onCheckedChange={value->
+                scope.launch {
+                    try {WeatherJobs.configure(context,value);failure=false}
+                    catch(e:CancellationException){throw e}
+                    catch(_:Exception){failure=true}
+                }
+                if(value && Build.VERSION.SDK_INT>=33)permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            })
+        }
+        Text(tr(language,"DWD warnings for frost, ice, snow and heavy rain. Route and time matching on device. No fixed extra minutes.",
+            "DWD-Warnungen vor Frost, Glätte, Schnee und starkem Regen. Strecke und Zeit werden lokal geprüft. Kein pauschaler Zeitzuschlag."),style=MaterialTheme.typography.bodySmall)
+        var testing by remember {mutableStateOf(false)}
+        var weatherCheck by remember {mutableStateOf("")}
+        TextButton(enabled=!testing,onClick={
+            testing=true
+            scope.launch {
+                try {
+                    DwdWarnings.load(force=true)
+                    weatherCheck=tr(language,"DWD feed accessible","DWD-Feed erreichbar")
+                }catch(e:CancellationException){throw e}
+                catch(_:Exception){weatherCheck=tr(language,"DWD check failed","DWD-Prüfung fehlgeschlagen")}
+                finally{testing=false}
+            }
+        }){Text(tr(language,"Test DWD (1 request)","DWD testen (1 Anfrage)"))}
+        if(weatherCheck.isNotBlank())Text(weatherCheck)
+        Text("DWD · © GeoBasis-DE / BKG 2021 "+tr(language,"(modified data)","(Daten modifiziert)"),style=MaterialTheme.typography.labelSmall)
+        HorizontalDivider()
+        Text(tr(language,"Traffic notifications","Verkehrsmeldungen"),style=MaterialTheme.typography.titleSmall)
         Row(verticalAlignment=Alignment.CenterVertically) {
             Text(tr(language,"Live route monitoring before departure","Live-Streckenprüfung vor Abfahrt"),Modifier.weight(1f))
             Switch(checked=state.enabled,enabled=state.ready&&!state.error,onCheckedChange={
@@ -70,7 +102,7 @@ fun TrafficPreferences(language:AppLanguage) {
         }
         Text(tr(language,"Default: 60 minutes before departure, 10 minutes possible lateness beyond the buffer. Closures and congestion without a reliable duration produce a risk warning. Android power saving or missing internet can delay the check. Current reports are not a forecast.",
             "Vorgabe: 60 Minuten vor Abfahrt, 10 Minuten mögliche Verspätung über den Puffer hinaus. Sperrungen und Staus ohne zuverlässige Dauer ergeben eine Risikowarnung. Android-Energiesparen oder fehlendes Internet können die Prüfung verzögern. Aktuelle Meldungen sind keine Prognose."),style=MaterialTheme.typography.bodySmall)
-        if(state.enabled&&!remember(permissionTick) {TrafficNotifications.allowed(context)}) {
+        if((state.enabled&&!remember(permissionTick) {TrafficNotifications.allowed(context)}) || (state.weather&&!remember(permissionTick){TrafficNotifications.allowed(context,WeatherJobs.channel)})) {
             Text(tr(language,"Notifications are disabled. Enable them to receive warnings.","Benachrichtigungen sind gesperrt. Aktiviere sie, um Warnungen zu erhalten."),color=MaterialTheme.colorScheme.error)
             TextButton(onClick={context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,context.packageName))}) {
                 Text(tr(language,"Notification settings","Benachrichtigungseinstellungen"))
@@ -94,7 +126,7 @@ fun TrafficBell(language:AppLanguage,openInitially:Boolean=false,initialDrive:St
             kotlinx.coroutines.delay((state.drives.minOf {it.departure}-now).coerceAtLeast(1))
         TrafficScheduler.prune(context,System.currentTimeMillis())
     }
-    if(state.enabled)IconButton(onClick={target=null;open=true}) {Icon(Icons.Outlined.Notifications,tr(language,"Monitored journeys","Fahrten mit Stauprüfung"))}
+    if(state.enabled || state.weather)IconButton(onClick={target=null;open=true}) {Icon(Icons.Outlined.Notifications,tr(language,"Monitored journeys","Überwachte Fahrten"))}
     if(open)TrafficDialog(language,state,target,{target=it},{open=false;target=null})
 }
 
@@ -139,43 +171,48 @@ private fun TrafficDialog(language:AppLanguage,state:TrafficState,selected:Strin
         Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background) {
             Column(Modifier.safeDrawingPadding().padding(horizontal=14.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically) {
-                    Text(if(detail==null)tr(language,"Monitored journeys","Fahrten mit Stauprüfung") else
+                    Text(if(detail==null)tr(language,"Monitored journeys","Überwachte Fahrten") else
                         tr(language,"Journey details","Fahrtdetails"),Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)
                     IconButton(onClick=onDismiss){Icon(Icons.Outlined.Close,tr(language,"Close","Schließen"))}
                 }
                 if(error||state.error)Text(tr(language,"Could not load or save changes.","Änderung oder Laden fehlgeschlagen."))
                 if(detail==null) {
-                    if(drives.isEmpty())Text(tr(language,"No upcoming monitored journeys.","Keine bevorstehenden Fahrten mit Stauprüfung."))
-                    LazyColumn(verticalArrangement=Arrangement.spacedBy(6.dp)){
+                    if(drives.isEmpty())Text(tr(language,"No upcoming monitored journeys.","Keine bevorstehenden überwachten Fahrten."))
+                    LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)){
                         items(drives,key={it.id}) {d->
-                            OutlinedCard(Modifier.fillMaxWidth()) {
-                                Row(Modifier.padding(start=4.dp,end=4.dp),verticalAlignment=Alignment.CenterVertically) {
-                                    badge(d)
-                                    Column(Modifier.weight(1f)) {
-                                        Text("${shortAddress(d.origin)} → ${shortAddress(d.destination)}",style=MaterialTheme.typography.titleSmall,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                        Text(stamp(d.departure),style=MaterialTheme.typography.bodySmall)
-                                        TextButton(onClick={select(d.id)}){Text(tr(language,"Show more","Mehr anzeigen"))}
-                                    }
-                                    IconButton(onClick={deletion=d.id}){Icon(Icons.Outlined.Delete,tr(language,"Delete journey","Fahrt löschen"))}
-                                }
+                            de.drivetime.notifier.ui.JourneyRow(
+                                "${shortAddress(d.origin)} → ${shortAddress(d.destination)}",
+                                tr(language,"Departure ","Abfahrt ")+stamp(d.departure),
+                                tr(language,"Delete journey","Fahrt löschen"),
+                                { select(d.id) }, { deletion=d.id }, { if(state.enabled) badge(d) }) {
+                                TextButton(onClick={select(d.id)}){Text(tr(language,"Show more","Mehr anzeigen"))}
                             }
                         }
                     }
                 } else key(detail.id) {
                     val d=detail
                     val g=journeyGeometry(d)
-                    LazyColumn(verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                    LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         item {TextButton(onClick={select(null)}) {Text(tr(language,"All journeys","Alle Fahrten"))}}
                         item {Text("${shortAddress(d.origin)} → ${shortAddress(d.destination)}",style=MaterialTheme.typography.titleMedium)
                             Text(tr(language,"Departure: ","Abfahrt: ")+stamp(d.departure))}
                         item {if(g!=null)JourneyMap(g,language) else LinearProgressIndicator()}
-                        item {Row(verticalAlignment=Alignment.CenterVertically){badge(d);Text(stageText(d,language))}}
+                        if(state.weather)item {
+                            val label=when(d.weatherStatus){
+                                ""->tr(language,"Scheduled","Geplant")
+                                "failed"->tr(language,"Check failed","Prüfung fehlgeschlagen")
+                                "clear"->tr(language,"No matching warning","Keine passende Warnung")
+                                else->WeatherHazard.entries.filter {it.name in d.weatherStatus.split(",")}.joinToString {tr(language,it.en,it.de)}
+                            }
+                            Text(tr(language,"Weather","Wetter")+" · DWD · "+label)
+                        }
+                        if(state.enabled)item {Row(verticalAlignment=Alignment.CenterVertically){badge(d);Text(stageText(d,language))}}
                         item {Text(tr(language,"Planned check: ","Geplante Prüfung: ")+stamp(checkTime(d,state)))
                             if(d.checkedAt>0) Text(tr(language,"Last checked: ","Zuletzt geprüft: ")+stamp(d.checkedAt))
                             NumberDraftField(d.leadOverride?:state.leadMinutes,tr(language,"Minutes before departure","Minuten vor Abfahrt"),1,1440,d.id){v->perform {TrafficScheduler.setLead(context,d.id,v)}}}
-                        item {Text(tr(language,"Known motorway sections in travel order","Erkannte Autobahnabschnitte in Fahrtrichtung"),style=MaterialTheme.typography.titleSmall)
+                        if(state.enabled)item {Text(tr(language,"Known motorway sections in travel order","Erkannte Autobahnabschnitte in Fahrtrichtung"),style=MaterialTheme.typography.titleSmall)
                             if(!d.prepared)Text(tr(language,"Additional sections may still be missing.","Weitere Teilstücke können noch fehlen."))}
-                        items(g?.runs.orEmpty()) {run->
+                        if(state.enabled)items(g?.runs.orEmpty()) {run->
                             val a=run.points.first();val b=run.points.last()
                             val bearing=(Math.toDegrees(kotlin.math.atan2(b.x-a.x,b.y-a.y))+360)%360
                             val dirs=if(language==AppLanguage.GERMAN)listOf("N","NO","O","SO","S","SW","W","NW") else listOf("N","NE","E","SE","S","SW","W","NW")

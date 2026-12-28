@@ -63,7 +63,7 @@ class TrafficUiTest {
             compose.onNodeWithText("Stau-Tester").performClick()
             compose.waitUntil(10000) {manager.activeNotifications.any {it.tag==TEST_DRIVE}}
             val n=manager.activeNotifications.first {it.tag==TEST_DRIVE}.notification
-            assertEquals("TEST: Autobahnwarnung",n.extras.getCharSequence(android.app.Notification.EXTRA_TITLE).toString())
+            assertEquals("Stauwarnung",n.extras.getCharSequence(android.app.Notification.EXTRA_TITLE).toString())
             assertTrue(n.extras.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT).toString().contains("A3 Testabschnitt: etwa 18 Min."))
             assertTrue(n.actions.any {it.title=="Strecke neu berechnen"})
             assertEquals(before,runBlocking {store.flow.first()})
@@ -79,8 +79,8 @@ class TrafficUiTest {
         runBlocking {store.update {TrafficState(enabled=true,drives=listOf(d),ready=true)}}
         try {
             compose.setContent {MaterialTheme {TrafficBell(AppLanguage.GERMAN)}}
-            compose.waitUntil(10000) {compose.onAllNodesWithContentDescription("Fahrten mit Stauprüfung").fetchSemanticsNodes().isNotEmpty()}
-            compose.onNodeWithContentDescription("Fahrten mit Stauprüfung").performClick()
+            compose.waitUntil(10000) {compose.onAllNodesWithContentDescription("Überwachte Fahrten").fetchSemanticsNodes().isNotEmpty()}
+            compose.onNodeWithContentDescription("Überwachte Fahrten").performClick()
             compose.onNodeWithText("Start → Ziel").assertIsDisplayed()
             val device=androidx.test.uiautomator.UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
             val screenshot=java.io.File(context.getExternalFilesDir(null),"traffic-overview.png")

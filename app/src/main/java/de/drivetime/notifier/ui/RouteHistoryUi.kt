@@ -182,25 +182,15 @@ fun RouteHistoryDialog(settings:AppSettings,onDismiss:()->Unit,onSettings:()->Un
                     }
                     LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         items(state.entries,key={it.id}) {item->
-                            Card(Modifier.fillMaxWidth().clickable {selected=item.id}) {
-                                Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(tr(language,"Planned arrival ","Geplante Ankunft ") + stamp(item.request.arrivalMillis),
-                                            style=MaterialTheme.typography.titleMedium)
-                                        Text(tr(language,"Searched on ","Gesucht am ") + stamp(item.calculatedAt),
-                                            style=MaterialTheme.typography.bodySmall,
-                                            color=MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text(item.request.origin+" → "+item.request.destination,
-                                            style=MaterialTheme.typography.titleSmall)
-                                        Text(((item.route.durationSeconds+59)/60).toString()+" min", style=MaterialTheme.typography.bodySmall)
-                                        Text(if(item.trigger==HistoryTrigger.MANUAL)tr(language,"Manual","Manuell")
-                                            else tr(language,"App action / requested processing","App-Aktion / angeforderte Verarbeitung"),
-                                            style=MaterialTheme.typography.bodySmall)
-                                    }
-                                    IconButton(onClick={remove(item.id)}) {
-                                        Icon(Icons.Outlined.Delete,tr(language,"Delete search to ","Suche löschen nach ")+item.request.destination)
-                                    }
-                                }
+                            JourneyRow(item.request.origin+" → "+item.request.destination,
+                                tr(language,"Planned arrival ","Geplante Ankunft ") + stamp(item.request.arrivalMillis),
+                                tr(language,"Delete search to ","Suche löschen nach ")+item.request.destination,
+                                { selected=item.id }, { remove(item.id) }) {
+                                Text(tr(language,"Searched on ","Gesucht am ") + stamp(item.calculatedAt),
+                                    style=MaterialTheme.typography.bodySmall)
+                                Text(((item.route.durationSeconds+59)/60).toString()+" min · "+
+                                    if(item.trigger==HistoryTrigger.MANUAL)tr(language,"Manual","Manuell")
+                                    else tr(language,"App action","App-Aktion"), style=MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
@@ -282,7 +272,7 @@ private fun OfflineHistoryMap(entry:RouteHistoryEntry,language:AppLanguage) {
         return
     }
     val map=remember(entry.id,entry.route.encodedPolyline){
-        MapView(context).apply{
+        GestureMap(context).apply{
             setTileSource(TileSourceFactory.MAPNIK)
             setUseDataConnection(false)
             setMultiTouchControls(true)
@@ -306,4 +296,24 @@ private fun OfflineHistoryMap(entry:RouteHistoryEntry,language:AppLanguage) {
     },onRelease={it.removeAllViews()},modifier=Modifier.fillMaxWidth().height(220.dp).clipToBounds().semantics{
         contentDescription=tr(language,"Saved route, offline map","Gespeicherte Route, Offline-Karte")
     })
+}
+
+@Composable
+internal fun JourneyRow(title: String, date: String, deleteLabel: String,
+                        open: () -> Unit, remove: () -> Unit,
+                        badge: @Composable () -> Unit = {},
+                        extra: @Composable () -> Unit) {
+    OutlinedCard(Modifier.fillMaxWidth().clickable(onClick = open)) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            badge()
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 3,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(date, style = MaterialTheme.typography.bodyMedium)
+                extra()
+            }
+            IconButton(onClick = remove) { Icon(Icons.Outlined.Delete, deleteLabel) }
+        }
+    }
 }

@@ -170,7 +170,9 @@ object ChargingRoutePlanner {
         }
         val keyStore = SecureApiKeyStore(context)
         val failures = mutableListOf<String>()
+        val attempted=mutableSetOf<String>()
         for (provider in providers) {
+            if(!attempted.add(provider.id))continue
             if (provider.keyRequired && keyStore.read(provider).isNullOrBlank()) {
                 failures += "${provider.displayName}: API key missing"
                 continue
@@ -184,7 +186,7 @@ object ChargingRoutePlanner {
             )
             val result = runCatching { service.routeResolved(request, points) }
             result.exceptionOrNull()?.let {if(it is kotlinx.coroutines.CancellationException)throw it}
-            result.getOrNull()?.let { return de.drivetime.notifier.traffic.enrichTraffic(context,settings,it,request.arrivalMillis) }
+            result.getOrNull()?.let { return de.drivetime.notifier.traffic.enrichTraffic(context,settings,it,request,points,attempted,automated) }
             failures += "${provider.displayName}: ${result.exceptionOrNull()?.message.orEmpty().ifBlank { "unknown error" }}"
         }
         error(

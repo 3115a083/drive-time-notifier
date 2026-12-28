@@ -16,6 +16,7 @@ object TrafficScheduler {
     fun due(departure:Long,lead:Int,now:Long):Long=(departure-lead*60000L-now).coerceAtLeast(0)
     private fun schedule(context:Context,d:WatchedDrive,s:TrafficState,followUp:Boolean=false,delayOverride:Long?=null) {
         val wm=WorkManager.getInstance(context)
+        if(!followUp)WeatherJobs.schedule(context,d,s)
         if(!s.enabled||!d.enabled||d.departure<=System.currentTimeMillis()||d.checkedAt>0) {
             if(!followUp)wm.cancelUniqueWork("traffic-${d.id}");return
         }
@@ -31,11 +32,11 @@ object TrafficScheduler {
             if(plan.departureMillis<=System.currentTimeMillis())return@withContext
             val store=TrafficStore(context)
             val state=store.update {s->
-                if(!s.enabled)return@update s
+                if(!s.enabled && !s.weather)return@update s
                 val id=UUID.nameUUIDFromBytes("${request.origin}\u0000${request.destination}\u0000${request.arrivalMillis}".toByteArray()).toString()
                 if(id in s.deleted)return@update s
                 val old=s.drives.firstOrNull {it.id==id}
-                if(old?.polyline==route.encodedPolyline && old.departure==plan.departureMillis)return@update s
+                if(old?.polyline==route.encodedPolyline && old.departure==plan.departureMillis && old.driveSeconds==route.durationSeconds)return@update s
                 val pts=if(route.motorwaySpans.isEmpty()) emptyList() else de.drivetime.notifier.routing.PolylineDecoder.decode(route.encodedPolyline)
                 val seeds=buildSet {
                     for(span in route.motorwaySpans) if(span.first>=0 && span.last<pts.size) for(i in span.first until span.last) {
@@ -68,7 +69,7 @@ object TrafficScheduler {
                 if(it.id==id)it.copy(enabled=enabled?:it.enabled,revision=UUID.randomUUID().toString(),checkedAt=0,notified=false,reports=emptyMap(),reportTime=0) else it})}
         TrafficNotifications.cancel(context,id)
         val d=state.drives.firstOrNull {it.id==id}
-        if(d==null)WorkManager.getInstance(context).cancelUniqueWork("traffic-$id") else schedule(context,d,state)
+        if(d==null){WeatherJobs.cancel(context,id);WorkManager.getInstance(context).cancelUniqueWork("traffic-$id")} else schedule(context,d,state)
     }
     suspend fun retry(context:Context,id:String,revision:String) {
         val store=TrafficStore(context)
@@ -96,7 +97,7 @@ object TrafficScheduler {
         TrafficStore(context).update {s->s.copy(drives=s.drives.filter {d->
             (d.departure>now && d.enabled).also {keep->if(!keep)removed+=d.id}
         })}
-        removed.forEach {WorkManager.getInstance(context).cancelUniqueWork("traffic-$it");TrafficNotifications.cancel(context,it)}
+        removed.forEach {WeatherJobs.cancel(context,it);WorkManager.getInstance(context).cancelUniqueWork("traffic-$it");TrafficNotifications.cancel(context,it)}
     }
     suspend fun reconcile(context:Context) {
         val s=TrafficStore(context).flow.first()

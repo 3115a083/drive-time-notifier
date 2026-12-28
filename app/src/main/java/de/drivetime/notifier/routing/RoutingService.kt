@@ -55,7 +55,9 @@ private class FallbackRoutingService(
 
         val failures = mutableListOf<String>()
         val keyStore = SecureApiKeyStore(context)
+        val attempted=mutableSetOf<String>()
         for (provider in providers) {
+            if(!attempted.add(provider.id))continue
             if (provider.keyRequired && keyStore.read(provider).isNullOrBlank()) {
                 failures += "${provider.displayName}: API key missing"
                 continue
@@ -71,7 +73,7 @@ private class FallbackRoutingService(
             val result = runCatching { service.routeResolved(request, points) }
             activeService = null
             if (result.exceptionOrNull() is kotlinx.coroutines.CancellationException) throw result.exceptionOrNull()!!
-            result.getOrNull()?.let { return de.drivetime.notifier.traffic.enrichTraffic(context,settings,it.copy(providerId = provider.id),request.arrivalMillis) }
+            result.getOrNull()?.let { return de.drivetime.notifier.traffic.enrichTraffic(context,settings,it.copy(providerId = provider.id),request,points,attempted,automated) }
             val message = result.exceptionOrNull()?.message.orEmpty().ifBlank { "unknown error" }
             failures += "${provider.displayName}: $message"
         }

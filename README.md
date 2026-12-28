@@ -1,6 +1,8 @@
 ## Beta 1.4.1 · Traffic DE
 
-Verkehrsdaten: Zusätzliche Prognose und Live-Prüfung sind getrennt wählbar. Einen eigenen HTTPS-Server zuerst testen, danach aktivieren. Für OSRM/Valhalla gehen Routenpunkte und Zeiten an diesen Server. Er kann auch Orts-, Land- und Bundesstraßen abdecken. Ohne Server bleibt die Autobahnprüfung verfügbar. Historisches Risiko bedeutet mindestens fünf Minuten über der Referenz, keine Garantie.
+Wetterwarnungen und Verkehrsmeldungen lassen sich unabhängig schalten. Bei der ersten Planung zählt die prognostizierte Fahrtdauer einschließlich Verkehr einmal. Für statische Dienste Zusatzprognose und passende Quelle aktivieren. Regionale Baustellen in Baden-Württemberg sind optional. [Umfang, Quellen und künftige Mobilithek-Anbindung](docs/WEATHER_AND_TRAFFIC_SCOPE.md)
+
+**Entwicklungsstand vom 17.12.2026, noch keine vollständige Live-Beta.** Unter Einstellungen → Verkehrsdaten → Quellen lassen sich Dienste sortieren und einzeln prüfen. Prognose und Live-Prüfung sind unabhängig. TomTom, HERE und Google verwenden die Schlüssel und Limits aus den Routing-Einstellungen. Nur bei passendem Tarif aktivieren. Auch Tests und Neuberechnungen können Kosten auslösen. Bei Neuberechnungen gehen Start und Ziel an die Adresssuche. Der eigene HTTPS-Server lässt sich offline speichern. Für die automatische Nutzung seine Produkte testen. [Prüfstand und Einschränkungen](docs/TRAFFIC_HANDOVER.md)
 
 [API](docs/TRAFFIC_SERVER_API.md) · [Provider](docs/TRAFFIC_PROVIDERS.md) · [QA](docs/TRAFFIC_QUALITY.md)
 

@@ -1,6 +1,8 @@
 ## Beta 1.4.1 · Traffic DE
 
-Traffic data: forecast and live monitoring are independent. Test and then enable your HTTPS server to send OSRM/Valhalla geometry and times for any covered road class. Motorway alerts remain available without a server. Historical risk means at least five minutes over reference, not a guarantee.
+Weather and traffic notifications are independent. The first estimate uses traffic-aware duration once. Enable forecasts and a suitable source for static routing. Optional Baden-Württemberg roadworks supplement the incident feed. DWD weather checks match frost, ice, snow and heavy rain locally against the route and estimated passage time. Mobilithek is planned for road traffic and potential future public transit feeds. [Scope and sources](docs/WEATHER_AND_TRAFFIC_SCOPE.md)
+
+**Work in progress, 17 December 2026. Full live beta pending.** Use Settings → Traffic data → Sources to reorder and test services. Forecasts and live checks are independent. TomTom, HERE and Google reuse routing credentials and limits. Enable only with appropriate product rights. Tests and recalculations can incur charges. Recalculations send the origin and destination to address search. Save HTTPS server settings offline and test its products before automatic use. [Checks and limitations](docs/TRAFFIC_HANDOVER.md)
 
 [API](docs/TRAFFIC_SERVER_API.md) · [Provider](docs/TRAFFIC_PROVIDERS.md) · [QA](docs/TRAFFIC_QUALITY.md)
 

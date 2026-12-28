@@ -29,7 +29,9 @@ data class RouteEstimate(
     val typicalSeconds:Long?=null,
     val reportedLiveSeconds:Long?=null,
     val forecast:de.drivetime.notifier.traffic.Forecast?=null,
-    val forecastRequested:Boolean=false
+    val forecastRequested:Boolean=false,
+    val extraTrafficProvider:String?=null,
+    val pessimisticSeconds:Long?=null
 ) {
     val trafficDelaySeconds: Long get() = (durationSeconds - staticDurationSeconds).coerceAtLeast(0)
     val relativeExtensionPercent: Int?

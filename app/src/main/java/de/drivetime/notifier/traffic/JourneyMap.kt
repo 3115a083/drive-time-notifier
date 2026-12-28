@@ -71,7 +71,7 @@ internal fun JourneyMap(g:JourneyGeometry,l:AppLanguage) {
     if(g.route.size<2){Text(tr(l,"No saved route geometry.","Kein gespeicherter Streckenverlauf."));return}
     val c=LocalContext.current
     val map=remember(g){
-        MapView(c).apply {
+        de.drivetime.notifier.ui.GestureMap(c).apply {
             setUseDataConnection(false);setMultiTouchControls(true)
             val density=resources.displayMetrics.density
             fun line(points:List<RoadPoint>,color:Int,dp:Float) {

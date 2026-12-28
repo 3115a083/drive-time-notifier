@@ -41,7 +41,7 @@ import kotlin.math.abs
 @Composable
 fun OrderedServiceList(ids: List<String>, language: AppLanguage, title: (String) -> String,
     onOrder: (List<String>) -> Unit, badge: @Composable (String) -> Unit = {},
-    status: @Composable (String) -> Unit = {}, content: @Composable (String) -> Unit) {
+    status: @Composable (String) -> Unit = {}, removable:Boolean=true, summary:@Composable (String)->Unit={}, content: @Composable (String) -> Unit) {
     val bounds = remember { mutableMapOf<String, Rect>() }
     val drafts = rememberSaveableStateHolder()
     var dragging by remember { mutableStateOf<String?>(null) }
@@ -83,13 +83,14 @@ fun OrderedServiceList(ids: List<String>, language: AppLanguage, title: (String)
                             })
                         badge(id)
                         Spacer(Modifier.width(8.dp))
-                        Text(title(id), Modifier.weight(1f), style=MaterialTheme.typography.titleSmall, maxLines=2, overflow=TextOverflow.Ellipsis)
+                        Text(title(id), Modifier.weight(1f).then(if(removable)Modifier else Modifier.clickable {expanded = !expanded}), style=MaterialTheme.typography.titleSmall, maxLines=2, overflow=TextOverflow.Ellipsis)
                         status(id)
                         IconButton(onClick = { expanded = !expanded }) {
                             Icon(if(expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
                                 tr(language, "Settings for ", "Einstellungen für ") + title(id))
                         }
                     }
+                    summary(id)
                     if(expanded) {
                         drafts.SaveableStateProvider(id) {
                             Column(verticalArrangement=Arrangement.spacedBy(8.dp)) { content(id) }
@@ -97,7 +98,7 @@ fun OrderedServiceList(ids: List<String>, language: AppLanguage, title: (String)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.End) {
                             IconButton(enabled=index>0,onClick={move(index-1)}) { Icon(Icons.Outlined.ArrowUpward,tr(language,"Move up","Nach oben")) }
                             IconButton(enabled=index<ids.lastIndex,onClick={move(index+1)}) { Icon(Icons.Outlined.ArrowDownward,tr(language,"Move down","Nach unten")) }
-                            IconButton(enabled=ids.size>1,onClick={drafts.removeState(id);applyOrder(latestIds.filterNot { it==id })}) { Icon(Icons.Outlined.DeleteOutline,tr(language,"Remove service","Dienst entfernen")) }
+                            if(removable) IconButton(enabled=ids.size>1,onClick={drafts.removeState(id);applyOrder(latestIds.filterNot { it==id })}) { Icon(Icons.Outlined.DeleteOutline,tr(language,"Remove service","Dienst entfernen")) }
                         }
                     }
                 }
@@ -297,7 +298,7 @@ private fun EndpointServiceList(kind:String,endpoints:List<String>,settings:AppS
 }
 
 @Composable
-private fun ServiceHealth(id:String,fingerprint:String,missingKey:Boolean,language:AppLanguage) {
+internal fun ServiceHealth(id:String,fingerprint:String,missingKey:Boolean,language:AppLanguage) {
     val revision by ServiceMonitor.changes.collectAsState()
     val observation=remember(id,fingerprint,revision){ServiceMonitor.read(id,fingerprint)}
     val label=when {
@@ -355,7 +356,7 @@ internal fun EndpointAuthEditor(endpoint:String,language:AppLanguage,onEdited:()
 }
 
 @Composable
-private fun HeaderFields(state:HeaderEditorState,language:AppLanguage,changed:()->Unit) {
+internal fun HeaderFields(state:HeaderEditorState,language:AppLanguage,changed:()->Unit) {
     state.rows.forEach { row -> key(row.id) {
         Row(verticalAlignment=Alignment.CenterVertically) {
             OutlinedTextField(row.name,{state.edit(row.id,name=it);changed()},

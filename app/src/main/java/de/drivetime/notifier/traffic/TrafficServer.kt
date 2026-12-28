@@ -18,19 +18,26 @@ internal object ProviderPolicy {
     // No new disclosure of proprietary or legacy geometry with unknown provenance.
     fun exportable(provider:String?)=provider in setOf("osrm","valhalla")
     fun endpoint(raw:String)=HttpsEndpoint.normalize(raw)?.takeIf {
-        !it.contains('?') && !it.contains('%') && it.split('/').none {p->p=="." || p==".."}
+        !it.trimEnd('/').endsWith("/v1") && !it.contains('?') && !it.contains('%') && it.split('/').none {p->p=="." || p==".."}
     }
 }
 internal class TrafficOptions(context:Context) {
     val prefs=context.applicationContext.getSharedPreferences("traffic_sources",Context.MODE_PRIVATE)
     val forecast get()=prefs.getBoolean("forecast",false)
     val motorway get()=prefs.getBoolean("motorway",true)
-    val first get()=prefs.getBoolean("serverFirst",true)
+    val order get()=TrafficOrder.restore(prefs.getString("order",null),prefs.getBoolean("serverFirst",true))
+    fun selected(id:String)=prefs.getBoolean(id,id=="motorway")
+    val incidents get()=order.filter { when(it) {
+        "server"->live
+        "here","tomtom"->selected(it)
+        else->false
+    } }
     val url get()=ProviderPolicy.endpoint(prefs.getString("url","").orEmpty())
     val enabled get()=prefs.getBoolean("server",false) && url!=null
     val cap get()=prefs.getInt("cap",100)
-    val live get()=enabled && "incidents" in prefs.getString("products","").orEmpty()
-    val predicts get()=forecast && enabled && "forecast" in prefs.getString("products","").orEmpty()
+    private val verified get()=prefs.getString("verified",null)?.let {fp->url?.let {EndpointSecurity.fingerprint(it)==fp}==true}?:true
+    val live get()=enabled && verified && "incidents" in prefs.getString("products","").orEmpty()
+    val predicts get()=forecast && enabled && verified && "forecast" in prefs.getString("products","").orEmpty()
 }
 
 internal class TrafficServer(context:Context,private val base:String,private val worker:Boolean=false) {
@@ -67,7 +74,8 @@ internal class TrafficServer(context:Context,private val base:String,private val
                 budget.cooldown("traffic_server",path,seconds)
             }
             options.prefs.edit().putInt("http",r.code).apply()
-            check(r.code==200 && r.body.contentType()?.subtype=="json")
+            if(r.code!=200)throw TrafficHttpFailure(r.code)
+            require(r.body.contentType()?.subtype=="json")
             JSONObject(r.body.readStringLimited(2097152))
         }
     }
@@ -75,7 +83,13 @@ internal class TrafficServer(context:Context,private val base:String,private val
         val health=call("health",active=active)
         health.integer("schemaVersion",1,1)
         require(health.getString("status")=="ok")
-        return Capabilities.parse(call("capabilities",active=active))
+        val caps=Capabilities.parse(call("capabilities",active=active))
+        val now=System.currentTimeMillis()
+        val q=TrafficQuery(UUID.randomUUID().toString(),testRoad,now+600000,now+1500000,null,caps)
+        if("forecast" in caps.products)q.forecast(call("forecast",q.body(),active),System.currentTimeMillis())
+        if("incidents" in caps.products)q.incidents(call("incidents",q.body(),active),System.currentTimeMillis())
+        check(active())
+        return caps
     }
     suspend fun live(d:WatchedDrive,points:List<RoadPoint>,valid:suspend ()->Boolean):LiveReport {
         suspend fun active()=valid() && options.live && options.url==base && ProviderPolicy.exportable(d.provider)
@@ -120,16 +134,60 @@ internal class TrafficServer(context:Context,private val base:String,private val
     }
 }
 
-internal suspend fun enrichTraffic(context:Context,settings:AppSettings,route:RouteEstimate,arrival:Long):RouteEstimate =
-    withContext(Dispatchers.IO) {
-        val config=TrafficOptions(context)
-        if(!config.forecast)return@withContext route
-        val f=try {
-            if(config.predicts && ProviderPolicy.exportable(route.providerId))
-                TrafficServer(context,requireNotNull(config.url)).predict(route,arrival,settings) else null
-        } catch(e:CancellationException){throw e}
-        catch(_:Exception){null}
-        if(!config.forecast)return@withContext route
-        route.copy(forecastRequested=true,forecast=f,durationSeconds=f?.expected?:route.durationSeconds,
-            staticDurationSeconds=f?.freeFlow?:route.staticDurationSeconds)
+internal val etaSources=setOf("tomtom","here","google")
+
+internal suspend fun firstEstimate(
+    original:RouteEstimate,order:List<String>,enabled:(String)->Boolean,
+    fetch:suspend (String)->RouteEstimate?
+):RouteEstimate {
+    // A traffic-aware route already includes its own delay. Do not buy a second prediction.
+    if(original.providerId in etaSources)return original.copy(forecastRequested=true,extraTrafficProvider=original.providerId)
+    var distribution:Forecast?=null
+    for(id in order.distinct()){
+        if((id !in etaSources && id!="server") || !enabled(id))continue
+        val candidate=try {fetch(id)}catch(e:CancellationException){throw e}catch(_:Exception){null}?:continue
+        if(!enabled(id))continue
+        if(id=="server" && candidate.forecast?.expected==null){
+            distribution=candidate.forecast
+            continue
+        }
+        if(candidate.durationSeconds<=0 || candidate.staticDurationSeconds<=0)continue
+        // Preserve the complete matching route, distance and geometry, never transfer a delay between routes.
+        return candidate.copy(forecastRequested=true,extraTrafficProvider=id.takeUnless {it=="server"})
     }
+    return original.copy(forecastRequested=true,forecast=distribution)
+}
+
+internal suspend fun enrichTraffic(context:Context,settings:AppSettings,route:RouteEstimate,
+    request:de.drivetime.notifier.model.RouteRequest,points:ResolvedRoutePoints,
+    failed:Set<String>,automated:Boolean):RouteEstimate=withContext(Dispatchers.IO){
+    val config=TrafficOptions(context)
+    if(!config.forecast)return@withContext route
+    val keys=de.drivetime.notifier.security.SecureApiKeyStore(context)
+    val result=firstEstimate(route,config.order,{id->
+        config.forecast && id !in failed && if(id=="server")config.predicts && ProviderPolicy.exportable(route.providerId)
+        else config.selected(id) && !keys.read(RoutingProvider.fromId(id)).isNullOrBlank()
+    }){id->
+        if(id=="server"){
+            TrafficServer(context,requireNotNull(config.url)).predict(route,request.arrivalMillis,settings)?.let {f->
+                route.copy(forecast=f,durationSeconds=f.expected?:route.durationSeconds,
+                    staticDurationSeconds=f.freeFlow?:route.staticDurationSeconds)
+            }
+        }else{
+            val provider=RoutingProvider.fromId(id)
+            UnifiedRoutingService(context,settings.copy(routingProvider=provider),keys,
+                RequestBudgetStore(context),automated).routeResolved(request,points)
+        }
+    }
+    if(!config.forecast)return@withContext route
+    if(result.extraTrafficProvider!="google" || !config.selected("google") || !config.selected("scenario"))return@withContext result
+    val ends=listOf(RoadPoint(points.originLatitude,points.originLongitude),RoadPoint(points.destinationLatitude,points.destinationLongitude))
+    val at=maxOf(System.currentTimeMillis()+60000,request.arrivalMillis-result.durationSeconds*1000-settings.bufferMinutes*60000L)
+    var scenario:GoogleTraffic?=null
+    try {
+        TrafficProducts.query(context,settings,"google",ends,onGoogle={scenario=it},pessimisticAt=at){
+            config.forecast && config.selected("google") && config.selected("scenario")
+        }
+    }catch(e:CancellationException){throw e}catch(_:Exception){return@withContext result}
+    result.copy(pessimisticSeconds=scenario?.seconds)
+}

@@ -1,6 +1,6 @@
 # Traffic quality and acceptance
 
-Feature scope only, not measured accuracy: coverage, detail, freshness, geometry, traceability (20 points each). Scores are provisional editorial estimates pending a documented audit, never added. Server capabilities are self-reported. No benchmark or ground truth measurements. An empty complete result means no reported event, not free flow.
+Feature scope only, not measured accuracy: coverage, detail, freshness, geometry, traceability (0–2 points each). Scores are provisional editorial estimates pending a documented audit, never added. Server capabilities are self-reported. No benchmark or ground truth measurements. An empty complete result means no reported event, not free flow.
 
 Forecast: expected duration E already includes traffic. With dynamic reserve D, choose P80/P90/P95 by level and round max(0,Q−E) upwards to minutes. Personal A stays separate. Example 50+6+5=61 min; dynamic off 55. Legacy mode unchanged. No volatility addition to quantiles. Compare a live ETA to E+D, then apply A and the configured lateness threshold. Incident-only minutes can overlap planned delay. Never adjust a calendar automatically from a warning.
 

@@ -95,6 +95,13 @@ object TrafficPolicy {
         val index=RouteIndex(route)
         val motorway=sections?.takeIf {it.isNotEmpty()}?.let {RouteIndex(it.flatMap {s->s.points}, (1 until it.size*2 step 2).toSet())}
         return incidents.distinctBy {it.id}.mapNotNull {incident->
+            if(incident.points.size==1) {
+                val point=incident.points.single()
+                if(motorway!=null && motorway.match(point)==null)return@mapNotNull null
+                val m=index.match(point)?:return@mapNotNull null
+                return@mapNotNull Hit(m.position,m.position,incident.delayMinutes?:0,
+                    incident.congestion && incident.delayMinutes==null,incident.blocked,incident.title,incident.id)
+            }
             var length=0.0;var overlap=0.0;val positions=mutableListOf<Double>()
             for((a,b) in incident.points.zipWithNext()) {
                 val len=hypot(b.x-a.x,b.y-a.y);length+=len

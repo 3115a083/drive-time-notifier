@@ -18,32 +18,39 @@ import de.drivetime.notifier.ui.tr
 object TrafficNotifications {
     const val OPEN="traffic_overview"
     private const val CHANNEL="motorway_alerts"
-    fun allowed(c:Context)=NotificationManagerCompat.from(c).areNotificationsEnabled() &&
+    fun allowed(c:Context,channel:String=CHANNEL)=NotificationManagerCompat.from(c).areNotificationsEnabled() &&
         (Build.VERSION.SDK_INT<33||ContextCompat.checkSelfPermission(c,Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED) &&
-        (c.getSystemService(NotificationManager::class.java).getNotificationChannel(CHANNEL)?.importance!=NotificationManager.IMPORTANCE_NONE)
+        (c.getSystemService(NotificationManager::class.java).getNotificationChannel(channel)?.importance!=NotificationManager.IMPORTANCE_NONE)
     fun cancel(c:Context,id:String)=NotificationManagerCompat.from(c).cancel(id,7401)
-    fun message(l:AppLanguage,d:WatchedDrive,a:TrafficAssessment,source:String="Autobahn GmbH",qualitative:Boolean=false):String {
-        val earlier=(a.delayMinutes-d.baselineMinutes-d.bufferMinutes).coerceAtLeast(0)
-        val risk=if(qualitative)tr(l,"Reported delay may overlap the planned ETA. Recalculate before leaving.",
-            "Gemeldete Verzögerungen können bereits eingeplant sein. Strecke vor Abfahrt neu berechnen.")
-        else if(a.blocked||a.uncertain)tr(l,
-            "Known combined delay: about ${a.delayMinutes} min; additional disruption cannot be quantified. Consider leaving earlier.",
-            "Bezifferbarer Zeitverlust zusammen: etwa ${a.delayMinutes} Min.; weitere Störung nicht bezifferbar. Frühere Abfahrt prüfen.")
-        else tr(l,"Combined reported delay: about ${a.delayMinutes} min. After planned traffic and buffer: possibly $earlier min late. Consider leaving earlier.",
-            "Gemeldeter Zeitverlust zusammen: etwa ${a.delayMinutes} Min. Nach eingeplantem Verkehr und Puffer: möglicherweise $earlier Min. verspätet. Frühere Abfahrt prüfen.")
-        val sections=a.details.take(12).joinToString("\n") {detail ->
-            val duration=when {
-                detail.blocked->tr(l,"closed; duration unknown","gesperrt; Dauer unbekannt")
-                detail.minutes==null->tr(l,"delay unknown","Verzögerung unbekannt")
-                else->tr(l,"about ${detail.minutes} min","etwa ${detail.minutes} Min.")
-            }
-            "${detail.title}: $duration"
+    fun journey(l:AppLanguage,d:WatchedDrive):String {
+        if(d.id==TEST_DRIVE) return tr(l,"Test trip","Testfahrt")
+        val time=java.time.Instant.ofEpochMilli(d.departure).atZone(java.time.ZoneId.systemDefault())
+            .format(java.time.format.DateTimeFormatter.ofPattern("dd.MM. HH:mm"))
+        return "$time · ${shortAddress(d.origin)} → ${shortAddress(d.destination)}"
+    }
+
+    fun message(l:AppLanguage,d:WatchedDrive,a:TrafficAssessment,
+                qualitative:Boolean=false,eta:Long?=null,compact:Boolean=true):String {
+        val added=if(eta!=null && d.driveSeconds!=null) ((eta-d.driveSeconds+59)/60).toInt()
+            else a.delayMinutes-d.baselineMinutes
+        val late=added-d.bufferMinutes
+        val estimate=when {
+            a.blocked -> tr(l,"Closure · delay unknown","Sperrung · Verspätung unklar")
+            qualitative && eta==null || a.uncertain -> tr(l,"Delay unknown","Verspätung unklar")
+            late>0 -> tr(l,"About $late min late","Voraussichtlich $late Min. verspätet")
+            added>0 -> tr(l,"+$added min within buffer","+$added Min. im Puffer")
+            else -> tr(l,"Currently on time","Derzeit im Zeitplan")
         }
-        val extra=if(a.details.size>12)tr(l,"\nMore sections included in total.","\nWeitere Abschnitte sind in der Summe enthalten.") else ""
-        val arrival=java.time.Instant.ofEpochMilli(d.arrival).atZone(java.time.ZoneId.systemDefault())
-            .format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))
-        return "$risk\n$sections$extra\n"+tr(l,"Desired arrival: $arrival. Overlapping reports counted once. Current reports, not a forecast. Source: $source.",
-            "Gewünschte Ankunft: $arrival. Überlappende Meldungen nur einmal gezählt. Aktuelle Meldungen, keine Prognose. Quelle: $source.")
+        val sections=a.details.filter { it.minutes!=0 }.distinct().map { part ->
+            part.title + when {
+                part.blocked -> tr(l," · closed"," · gesperrt")
+                part.minutes==null -> ""
+                else -> tr(l,": about ${part.minutes} min",": etwa ${part.minutes} Min.")
+            }
+        }
+        if (!compact) return (listOf(journey(l,d),estimate)+sections).joinToString("\n")
+        return (listOf(journey(l,d),estimate)+sections.take(4)+
+            if(sections.size>4) listOf(tr(l,"+${sections.size-4} more","+${sections.size-4} weitere")) else emptyList()).joinToString("\n")
     }
 
     @SuppressLint("MissingPermission")
@@ -61,8 +68,8 @@ object TrafficNotifications {
                 },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notification=NotificationCompat.Builder(c,CHANNEL).setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(if(d.id==TEST_DRIVE) tr(l,"TEST: motorway warning","TEST: Autobahnwarnung") else tr(l,"Possible delay: ${d.destination}","Mögliche Verspätung: ${d.destination}"))
-            .setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentTitle(tr(l,"Traffic warning","Stauwarnung"))
+            .setContentText(text.lineSequence().take(2).toList().asReversed().joinToString(" · ")).setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .addAction(0,tr(l,"Recalculate route","Strecke neu berechnen"),recalculate)
             .setTimeoutAfter((d.departure-System.currentTimeMillis()).coerceAtLeast(1L)).setOnlyAlertOnce(true).setContentIntent(pending).setAutoCancel(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE).build()
         NotificationManagerCompat.from(c).notify(d.id,7401,notification)

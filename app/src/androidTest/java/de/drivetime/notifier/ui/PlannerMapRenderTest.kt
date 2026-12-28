@@ -1,5 +1,9 @@
 package de.drivetime.notifier.ui
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.*
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -19,6 +23,31 @@ import java.io.ByteArrayOutputStream
 
 class PlannerMapRenderTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun mapDragDoesNotScrollParent() {
+        val scroll = androidx.compose.foundation.ScrollState(0)
+        lateinit var map: GestureMap
+        compose.setContent {
+            Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
+                AndroidView(factory = { context ->
+                    GestureMap(context).also {
+                        map = it
+                        it.setUseDataConnection(false)
+                        it.setMultiTouchControls(true)
+                        it.controller.setZoom(12.0)
+                    }
+                }, modifier = Modifier.fillMaxWidth().height(220.dp).testTag("dragMap"),
+                    onRelease = { it.onDetach() })
+                Spacer(Modifier.fillMaxWidth().height(1500.dp))
+            }
+        }
+        val before = compose.runOnIdle { map.mapCenter.latitude }
+        compose.onNodeWithTag("dragMap").performTouchInput { swipeUp() }
+        compose.runOnIdle {
+            org.junit.Assert.assertEquals(0, scroll.value)
+            org.junit.Assert.assertTrue(map.mapCenter.latitude != before)
+        }
+    }
 
     @Test fun fittingBeforeLayoutWaitsAndKeepsOnlyTheLatestRoute() {
         val first = listOf(org.osmdroid.util.GeoPoint(48.10, 11.50), org.osmdroid.util.GeoPoint(48.15, 11.60))

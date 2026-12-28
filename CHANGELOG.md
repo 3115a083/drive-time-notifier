@@ -1,6 +1,8 @@
 ## Beta 1.4.1 · Traffic DE
 
-Opt-in HTTPS traffic server, validated distributions and directed incidents, route-specific buffers, source settings, atomic quotas and synthetic server examples. New commercial live sources remain locked.
+Added independent DWD weather warnings, regional MobiData BW roadworks, service categories and first-plan traffic ETA reuse. Google intensity and pessimistic scenarios are optional additional calls. Mobilithek moved to the roadmap.
+
+Unreleased development snapshot. Added ordered traffic cards, offline HTTPS configuration, functional server probes, authenticated incident and congestion requests, report status lookup and local Traffic Stats import. [Open items](docs/TRAFFIC_HANDOVER.md).
 
 [API](docs/TRAFFIC_SERVER_API.md) · [Provider](docs/TRAFFIC_PROVIDERS.md) · [QA](docs/TRAFFIC_QUALITY.md)
 

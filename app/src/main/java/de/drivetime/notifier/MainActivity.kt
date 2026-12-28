@@ -337,6 +337,7 @@ class MainActivity : ComponentActivity() {
         var parkingLoad by remember { mutableStateOf(PoiLoadStatus()) }
         var calculationGeneration by remember { mutableIntStateOf(0) }
         var chargingNavigation by remember { mutableStateOf<ChargingNavigation?>(null) }
+        var appliedBuffer by remember { mutableStateOf(0 to 0) }
         var planWarning by remember { mutableStateOf<String?>(null) }
         var planConflict by remember { mutableStateOf(false) }
         var duplicateExists by remember { mutableStateOf(false) }
@@ -464,6 +465,8 @@ class MainActivity : ComponentActivity() {
             )
             estimate = route
             plannedStart = plan.departureMillis
+            val personal = minOf(settings.bufferMinutes, plan.appliedBufferMinutes)
+            appliedBuffer = personal to (plan.appliedBufferMinutes - personal)
             plannedEnd = plan.arrivalMillis + walkingDurationSeconds * 1_000L
             planConflict = previousEndMillis?.let { plan.departureMillis < it } == true
             planWarning = listOfNotNull(
@@ -605,7 +608,11 @@ class MainActivity : ComponentActivity() {
             parkingLoad = PoiLoadStatus(
                 phase = if (unavailable) PoiLoadPhase.FAILED else PoiLoadPhase.SUCCESS,
                 count = parkingPois.size,
-                detail = if (unavailable) tr(
+                detail = if (result.parkingCached && unavailable) tr(settings.language,
+                    "Offline · ${parkingPois.size} cached results (< 1 h)", "Abruf fehlgeschlagen · ${parkingPois.size} gespeicherte Treffer (< 1 Std.)")
+                else if (result.parkingCached) tr(settings.language,
+                    "${parkingPois.size} cached results (< 10 min)", "${parkingPois.size} gespeicherte Treffer (< 10 Min.)")
+                else if (unavailable) tr(
                     settings.language,
                     "OpenStreetMap is unavailable or only partial.",
                     "OpenStreetMap ist nicht erreichbar oder nur teilweise verfügbar."
@@ -817,7 +824,7 @@ class MainActivity : ComponentActivity() {
         }
 
         Column(
-            modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
+            modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Spacer(Modifier.height(4.dp))
@@ -962,7 +969,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 )
-                SummaryCard(settings, route, pois, plannedStart, planWarning, planConflict)
+                SummaryCard(settings, route, pois, plannedStart, planWarning, planConflict, appliedBuffer)
 
                 if (settings.outputIcs) {
                     Row(
@@ -1295,7 +1302,7 @@ class MainActivity : ComponentActivity() {
                         Text(
                             when (status.phase) {
                                 PoiLoadPhase.RUNNING -> tr(settings.language, "Request is running…", "Abfrage läuft…")
-                                PoiLoadPhase.SUCCESS -> tr(settings.language, "Successful: ${status.count} results", "Erfolgreich: ${status.count} Treffer")
+                                PoiLoadPhase.SUCCESS -> status.detail.ifBlank { tr(settings.language, "Successful: ${status.count} results", "Erfolgreich: ${status.count} Treffer") }
                                 PoiLoadPhase.FAILED -> status.detail.ifBlank { tr(settings.language, "Request failed.", "Abfrage fehlgeschlagen.") }
                                 PoiLoadPhase.QUEUED -> tr(settings.language, "Waiting…", "Wartet…")
                                 PoiLoadPhase.IDLE -> tr(settings.language, "Not requested", "Nicht angefragt")
@@ -1337,53 +1344,37 @@ class MainActivity : ComponentActivity() {
         pois: List<RoutePoi>,
         departureMillis: Long?,
         warning: String?,
-        conflict: Boolean
+        conflict: Boolean,
+        buffer: Pair<Int, Int>
     ) {
         AppCard {
-            SectionHeader(
-                Icons.Outlined.Insights,
-                tr(settings.language, "Drive summary", "Fahrtübersicht"),
-                settings.routingProvider.displayName
-            )
-            Spacer(Modifier.height(16.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MetricTile(tr(settings.language, "Drive time", "Fahrtzeit"), formatDuration(route.durationSeconds, settings.language), Modifier.weight(1f))
-                MetricTile(tr(settings.language, "Distance", "Distanz"), "${"%.1f".format(route.distanceMeters / 1000.0)} km", Modifier.weight(1f))
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                val dynamicBufferMinutes = DynamicArrivalBuffer.extraMinutes(settings,route)
-                MetricTile(
-                    if (settings.dynamicBufferEnabled) tr(settings.language, "incl. buffer", "inkl. Puffer")
-                    else tr(settings.language, "Possible delay", "Mögliche Verzögerung"),
-                    if (settings.dynamicBufferEnabled) "+${formatDuration(dynamicBufferMinutes * 60L, settings.language)}"
-                    else formatDuration(route.trafficDelaySeconds, settings.language),
-                    Modifier.weight(1f)
-                )
-                MetricTile(tr(settings.language, "Departure", "Abfahrt"), formatClock(departureMillis), Modifier.weight(1f))
-            }
-            de.drivetime.notifier.traffic.ForecastSummary(route,settings.language,settings.bufferMinutes)
-            if (settings.showChargingStations) {
-                Text(
-                    tr(
-                        settings.language,
-                        "Nearby public charging stations: ${pois.count { it.kind == RoutePoi.Kind.CHARGING_STATION }} results.",
-                        "Öffentliche Ladesäulen in Zielnähe: ${pois.count { it.kind == RoutePoi.Kind.CHARGING_STATION }} Treffer."
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            if (settings.showParking) {
-                Text(
-                    tr(
-                        settings.language,
-                        "Nearby parking: ${pois.count { it.kind == RoutePoi.Kind.PARKING }} results. Green = free, red = paid, blue = unknown fees.",
-                        "Nahegelegene Parkplätze: ${pois.count { it.kind == RoutePoi.Kind.PARKING }} Treffer. Grün = kostenlos, Rot = kostenpflichtig, Blau = Gebühren unbekannt."
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            val l = settings.language
+            val (personal, dynamic) = buffer
+            var expanded by remember(route) { mutableStateOf(false) }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(tr(l,"Drive summary","Fahrtübersicht"), style = MaterialTheme.typography.titleMedium)
+                Text(tr(l,"Leave at ","Abfahrt ") + formatClock(departureMillis),
+                    style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+                Text(formatDuration(route.durationSeconds,l) + " · " + "%.1f km".format(route.distanceMeters / 1000.0),
+                    style = MaterialTheme.typography.titleMedium)
+                if (route.trafficDelaySeconds > 0) Text(tr(l,"Includes traffic delay of ","Davon Verkehr ") +
+                    formatDuration(route.trafficDelaySeconds,l), style = MaterialTheme.typography.bodyMedium)
+                Text(tr(l,"Buffer ","Puffer ") + (personal + dynamic) +
+                    tr(l," min ($personal personal + $dynamic dynamic)",
+                         " Min. ($personal persönlich + $dynamic dynamisch)"),
+                    style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = { expanded = !expanded }) {
+                    Text(if (expanded) tr(l,"Hide details","Details ausblenden") else tr(l,"Show details","Details anzeigen"))
+                }
+                if (expanded) {
+                    if (!route.forecastRequested) Text(RoutingProvider.entries.firstOrNull { it.id == route.providerId }?.displayName
+                        ?: settings.routingProvider.displayName)
+                    de.drivetime.notifier.traffic.ForecastSummary(route,l)
+                    if (settings.showParking && pois.any { it.kind == RoutePoi.Kind.PARKING })
+                        Text(tr(l,"Parking fees · green free, red paid, blue unknown",
+                            "Parkgebühren · Grün kostenlos, Rot kostenpflichtig, Blau unbekannt"),
+                            style = MaterialTheme.typography.bodySmall)
+                }
             }
             warning?.let {
                 Spacer(Modifier.height(12.dp))
@@ -1731,12 +1722,9 @@ class MainActivity : ComponentActivity() {
             }
         }
         Column(
-            modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
+            modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Spacer(Modifier.height(4.dp))
-
-            Spacer(Modifier.height(12.dp))
             SettingsCard(
                 title = tr(settings.language, "Appearance", "Darstellung"),
                 icon = Icons.Outlined.Palette
@@ -2311,7 +2299,7 @@ class MainActivity : ComponentActivity() {
             SettingsCard(title=tr(settings.language,"Address and map data services","Adress- und Kartendienste"),icon=Icons.Outlined.Map) {
                 MapServiceLists(settings,onChange)
             }
-            SettingsCard(title=tr(settings.language,"Traffic data","Verkehrsdaten"),icon=Icons.Outlined.Notifications) {
+            SettingsCard(title=tr(settings.language,"Traffic data and weather","Verkehrsdaten und Wetter"),icon=Icons.Outlined.Notifications) {
                 TrafficPreferences(settings.language)
             }
             Box(Modifier.fillMaxWidth().bringIntoViewRequester(historyRequester)) {
@@ -4314,7 +4302,7 @@ class MainActivity : ComponentActivity() {
             tonalElevation = 1.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(Modifier.padding(20.dp), content = content)
+            Column(Modifier.padding(16.dp), content = content)
         }
     }
 
@@ -4347,17 +4335,6 @@ class MainActivity : ComponentActivity() {
             Column {
                 Text(title, style = MaterialTheme.typography.titleLarge)
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-
-    @Composable
-    private fun MetricTile(label: String, value: String, modifier: Modifier = Modifier) {
-        Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium, modifier = modifier) {
-            Column(Modifier.padding(14.dp)) {
-                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(3.dp))
-                Text(value, style = MaterialTheme.typography.titleLarge)
             }
         }
     }

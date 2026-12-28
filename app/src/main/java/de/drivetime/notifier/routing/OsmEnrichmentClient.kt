@@ -49,6 +49,7 @@ data class OsmEnrichmentResult(
     val registryUnavailable: Boolean = false,
     val chargingUnavailable: Boolean? = null,
     val parkingUnavailable: Boolean? = null,
+    val parkingCached: Boolean = false,
     val autobahnUnavailable: Boolean = false
 )
 
@@ -70,6 +71,8 @@ internal enum class OsmQueryKind(val label: String) {
 }
 
 internal data class PrioritizedOsmQuery(val kind: OsmQueryKind, val query: String)
+
+private val parkingCache = ParkingCache()
 
 class OsmEnrichmentClient(
     preferredEndpoint: String = DEFAULT_OVERPASS_ENDPOINT,
@@ -94,6 +97,15 @@ class OsmEnrichmentClient(
             return@withContext OsmEnrichmentResult(emptyList(), unavailable = false)
         }
         val destination = points.last()
+        val parkingKey = parking?.let {
+            ParkingKey(destination.latitude, destination.longitude, it, endpoints.map(EndpointSecurity::fingerprint))
+        }
+        if (parkingKey != null && charging == null) {
+            parkingCache.find(parkingKey)?.let {
+                RequestDebugLog.add("Overpass","parking",0,"cache","Matching results under 10 minutes old")
+                return@withContext OsmEnrichmentResult(it, false, parkingUnavailable = false, parkingCached = true)
+            }
+        }
         // Requests are deliberately sequential. Charging has priority over parking.
         val registryDeferred = charging?.takeIf { it.useBNetzA }?.let { options ->
             async { runCatching { BNetzAChargingClient().query(destination, options.maxDistanceMeters) } }
@@ -193,8 +205,13 @@ class OsmEnrichmentClient(
             ChargingStationSelector.mergeAndRank(osmCharging, registry + autobahnResult?.getOrDefault(emptyList()).orEmpty(), charging)
         } else emptyList()
 
+        val failed = batches.any { it.first != OsmQueryKind.CHARGING && !it.second.available }
+        if (!failed && parkingKey != null) parkingCache.save(parkingKey, parkingOut)
+        val previous = if (failed && parkingKey != null) parkingCache.find(parkingKey, true) else null
+        if (previous != null) RequestDebugLog.add("Overpass","parking",0,"fallback","Cached results under one hour old")
         OsmEnrichmentResult(
-            pois = chargingOut + parkingOut,
+            pois = chargingOut + (previous ?: parkingOut),
+            parkingCached = previous != null,
             autobahnUnavailable = autobahnResult?.isFailure == true,
             unavailable = batches.any { !it.second.available },
             registryUnavailable = registryResult?.isFailure == true,
@@ -297,6 +314,7 @@ class OsmEnrichmentClient(
             val at=System.currentTimeMillis()
             var rateLimited=false
             var retryAfter:Long?=null
+            var format=""
             val trace=NetworkPhaseTrace()
             val attempt=runCatching {
                 val request=OverpassProtocol.request(endpoint,query).newBuilder().tag(NetworkPhaseTrace::class.java,trace).build()
@@ -309,6 +327,13 @@ class OsmEnrichmentClient(
                         error("HTTP ${response.code}")
                     }
                     val bytes=response.body.readBytesLimited(MAX_RESPONSE_BYTES)
+                    val type = when(response.body.contentType()?.subtype) {
+                        "json" -> "JSON"
+                        "html" -> "HTML"
+                        "xml" -> "XML"
+                        else -> "other"
+                    }
+                    format="HTTP ${response.code} $type ${bytes.size} bytes"
                     check(requestBudget.remaining()>0) { "Overpass budget elapsed" }
                     OverpassProtocol.parse(String(bytes,Charsets.UTF_8))
                     bytes
@@ -327,7 +352,7 @@ class OsmEnrichmentClient(
             RequestDebugLog.add("Overpass","${kind.label} via $endpoint",duration,"failed",
                 attempt.exceptionOrNull()?.let {
                     val http=Regex("\\bHTTP [1-5][0-9]{2}\\b").find(it.message.orEmpty())?.value.orEmpty()
-                    "${it.javaClass.simpleName}; phase=${trace.phase}; $http"
+                    "${it.javaClass.simpleName}; phase=${trace.phase}; ${format.ifEmpty { http }}"
                 }.orEmpty())
         }
         return null

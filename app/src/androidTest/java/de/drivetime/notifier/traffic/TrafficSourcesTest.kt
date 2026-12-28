@@ -29,9 +29,40 @@ class TrafficSourcesTest {
             assertEquals(before,runBlocking {TrafficStore(context).flow.first().enabled})
             compose.onNodeWithText("Quellen",substring=true).performClick()
             compose.onNodeWithText("Genauigkeit nicht gemessen",substring=true).assertExists()
-            compose.onNodeWithText("Eigener Server",substring=true).performClick()
-            compose.onNodeWithText("HTTPS URL").assertExists()
+            compose.onNodeWithText("Eigener Server",substring=true).performScrollTo().performClick()
+            compose.onNodeWithText("HTTPS URL").assertExists().performScrollTo().performTextReplacement("https://offline.invalid")
+            compose.onNodeWithText("Header hinzufügen").performScrollTo().performClick()
+            compose.onNodeWithText("Header-Name").performScrollTo().performTextInput("X-Example")
+            compose.onNodeWithText("Speichern").assertIsNotEnabled()
+            compose.onNodeWithText("Header-Wert").performScrollTo().performTextInput("test-value")
+            compose.onNodeWithText("Speichern").performScrollTo().performClick()
+            compose.waitForIdle()
+            val base=requireNotNull(opts.url)
+            assertTrue(base.startsWith("https://offline.invalid"))
+            assertEquals("X-Example",de.drivetime.notifier.network.EndpointSecurity.headers(base)?.single()?.name)
+            compose.onNodeWithText("HTTPS URL").performScrollTo().performTextReplacement("https://another.invalid")
+            compose.onNodeWithText("Header-Wert").assertDoesNotExist()
+            compose.onNodeWithText("Speichern").performScrollTo().performClick()
+            compose.waitForIdle()
+            assertNull(de.drivetime.notifier.network.EndpointSecurity.headers(requireNotNull(opts.url)))
+            de.drivetime.notifier.network.EndpointSecurity.saveHeaders(base,emptyList())
+            assertFalse(opts.enabled)
         } finally {opts.prefs.edit().clear().commit()}
+    }
+
+    @Test fun categoryChangeKeepsOrderAndDoesNotActivateRegionalFeed() {
+        val opts=TrafficOptions(context)
+        opts.prefs.edit().clear().commit()
+        val initial=opts.order
+        compose.setContent {MaterialTheme {Column {TrafficSources(AppLanguage.GERMAN)}}}
+        compose.onNodeWithText("Quellen",substring=true).performClick()
+        compose.onNodeWithText("Bundesländer").performScrollTo().performClick()
+        compose.onNodeWithText("Baden-Württemberg · MobiData BW").assertExists()
+        compose.onNodeWithText("TomTom").assertDoesNotExist()
+        compose.onNodeWithText("Geplant").performScrollTo().performClick()
+        compose.onNodeWithText("Mobilithek").assertExists()
+        assertFalse(opts.selected("bw"))
+        assertEquals(initial,opts.order)
     }
 
     @Test fun separateInstancesCannotExceedSharedLimit() {
