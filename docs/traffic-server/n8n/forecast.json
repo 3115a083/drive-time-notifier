@@ -1,0 +1,80 @@
+{
+  "name": "DTN forecast",
+  "active": false,
+  "nodes": [
+    {
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "v1/forecast",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Synthetic only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const out={\"schemaVersion\": 1, \"routeId\": \"sample\", \"generatedAt\": \"2026-12-14T06:55:00Z\", \"validUntil\": \"2026-12-14T07:00:00Z\", \"coveragePercent\": 100, \"coveredRanges\": [{\"fromIndex\": 0, \"toIndex\": 2}], \"windowStart\": \"2026-12-14T06:30:00Z\", \"windowEnd\": \"2026-12-14T07:30:00Z\", \"referenceKind\": \"free_flow\", \"freeFlowDurationSeconds\": 2400, \"expectedDurationSeconds\": 3000, \"trafficThresholdDelaySeconds\": 300, \"trafficProbabilityPercent\": 65, \"sampleCount\": 180, \"samplePeriodStart\": \"2026-06-01T00:00:00Z\", \"samplePeriodEnd\": \"2026-12-01T00:00:00Z\", \"timeZone\": \"Europe/Berlin\", \"durationPercentiles\": {\"p50\": 2700, \"p80\": 3000, \"p90\": 3360, \"p95\": 3600}, \"method\": \"empirical_full_route\", \"sourceIds\": [\"mock\"], \"calibrated\": true};\nconst q=$json.body;\nconst p=q?.geometry?.coordinates, t=Date.parse(q?.departureAt);\nif(q?.schemaVersion!==1 || !q.routeId || !Array.isArray(p) || p.length<2 || p.length>12000 || !Number.isFinite(t) || !p.every(a=>Array.isArray(a)&&a.length===2&&a.every(Number.isFinite)&&Math.abs(a[0])<=180&&Math.abs(a[1])<=90)) return [{json:{status:422,out:{error:\"request\"}}}];\nconst iso=ms=>new Date(ms).toISOString(), now=Date.now();\nObject.assign(out,{routeId:q.routeId,generatedAt:iso(now),validUntil:iso(now+240000),coveredRanges:[{fromIndex:0,toIndex:p.length-1}]});\nif(out.incidents) Object.assign(out.incidents[0],{observedAt:iso(now),startAt:iso(now-60000),toIndex:p.length-1});\nelse Object.assign(out,{windowStart:iso(t-3600000),windowEnd:iso(t+3600000),samplePeriodStart:iso(now-180*86400000),samplePeriodEnd:iso(now-86400000)});\nreturn [{json:{status:200,out}}];"
+      },
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "name": "Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.out }}",
+        "options": {
+          "responseCode": "={{ $json.status }}"
+        }
+      },
+      "position": [
+        520,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Synthetic only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Synthetic only": {
+      "main": [
+        [
+          {
+            "node": "Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  }
+}

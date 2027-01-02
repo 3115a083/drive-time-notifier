@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "providerName": "Synthetic demo",
+  "capabilities": [
+    "forecast",
+    "incidents"
+  ],
+  "countries": [
+    "DE"
+  ],
+  "roadClasses": [
+    "motorway",
+    "primary",
+    "local"
+  ],
+  "dataSources": [
+    {
+      "id": "mock",
+      "license": "synthetic",
+      "attribution": "DEMO"
+    }
+  ],
+  "maxRoutePoints": 12000,
+  "maxAgeSeconds": 300
+}

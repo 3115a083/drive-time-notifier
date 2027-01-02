@@ -20,7 +20,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.math.*
 
-enum class RoutePoiSource { OSM, BUNDESNETZAGENTUR }
+enum class RoutePoiSource { OSM, BUNDESNETZAGENTUR, AUTOBAHN }
 
 data class RoutePoi(
     val point: GeoPoint,
@@ -48,7 +48,8 @@ data class OsmEnrichmentResult(
     val unavailable: Boolean,
     val registryUnavailable: Boolean = false,
     val chargingUnavailable: Boolean? = null,
-    val parkingUnavailable: Boolean? = null
+    val parkingUnavailable: Boolean? = null,
+    val autobahnUnavailable: Boolean = false
 )
 
 data class ParkingSearchOptions(
@@ -65,7 +66,7 @@ private data class OverpassBatch(
 internal enum class OsmQueryKind(val label: String) {
     CHARGING("charging stations"),
     PARKING("parking"),
-    COMBINED("parking and charging stations")
+    COMBINED("parking and charging stations"), MOTORWAYS("motorway sections")
 }
 
 internal data class PrioritizedOsmQuery(val kind: OsmQueryKind, val query: String)
@@ -103,6 +104,20 @@ class OsmEnrichmentClient(
             batches += request.kind to fetchElements(request.query, request.kind, requestBudget)
         }
         val registryResult = registryDeferred?.await()
+        val autobahnResult = charging?.takeIf { it.useAutobahn }?.let { options ->
+            runCatching {
+                kotlinx.coroutines.withTimeout(60000) {
+                    val ways=motorwayWays(listOf(destination),options.maxDistanceMeters)
+                    val roads=ways.flatMap { de.drivetime.notifier.traffic.TrafficGeometry.roadRefs(it.optJSONObject("tags")?.optString("ref").orEmpty()) }.distinct()
+                    check(roads.size<=12)
+                    val api=de.drivetime.notifier.traffic.AutobahnClient()
+                    roads.flatMap {api.chargers(it,destination,options.maxDistanceMeters)}
+                }
+            }.also { result ->
+                val error=result.exceptionOrNull()
+                if(error is kotlinx.coroutines.CancellationException && error !is kotlinx.coroutines.TimeoutCancellationException)throw error
+            }
+        }
         val osmResults = buildList {
             for (e in batches.flatMap { it.second.elements }) {
                 val tags = e.optJSONObject("tags") ?: continue
@@ -175,11 +190,12 @@ class OsmEnrichmentClient(
             val osmCharging = osmResults.filter { it.kind == RoutePoi.Kind.CHARGING_STATION }
                 .distinctBy(::key)
             val registry = registryResult?.getOrDefault(emptyList()).orEmpty()
-            ChargingStationSelector.mergeAndRank(osmCharging, registry, charging)
+            ChargingStationSelector.mergeAndRank(osmCharging, registry + autobahnResult?.getOrDefault(emptyList()).orEmpty(), charging)
         } else emptyList()
 
         OsmEnrichmentResult(
             pois = chargingOut + parkingOut,
+            autobahnUnavailable = autobahnResult?.isFailure == true,
             unavailable = batches.any { !it.second.available },
             registryUnavailable = registryResult?.isFailure == true,
             chargingUnavailable = batches.filter {it.first!=OsmQueryKind.PARKING}.any {!it.second.available},
@@ -238,6 +254,16 @@ class OsmEnrichmentClient(
             (center.latitude + latDelta).coerceAtMost(90.0),
             (center.longitude + lonDelta).coerceAtMost(180.0)
         )
+    }
+
+    suspend fun motorwayWays(points: List<GeoPoint>, radius: Int = 60): List<JSONObject> = withContext(Dispatchers.IO) {
+        require(points.size in 1..12000)
+        require(radius in 1..10000)
+        val path=points.joinToString(",") { "%.5f,%.5f".format(Locale.ROOT,it.latitude,it.longitude) }
+        val query="[out:json][timeout:20];area[\"ISO3166-1\"=\"DE\"][admin_level=2]->.de;way(area.de)[highway=motorway][ref](around:$radius,$path);out tags geom;"
+        val result=fetchElements(query,OsmQueryKind.MOTORWAYS,OverpassRequestBudget())
+        check(result.available) { "Motorway sections unavailable" }
+        result.elements
     }
 
     private suspend fun fetchElements(query:String,kind:OsmQueryKind,requestBudget:OverpassRequestBudget):OverpassBatch {

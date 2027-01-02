@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "routeId": "sample",
+  "generatedAt": "2026-12-14T06:55:00Z",
+  "validUntil": "2026-12-14T07:00:00Z",
+  "coveragePercent": 100,
+  "coveredRanges": [
+    {
+      "fromIndex": 0,
+      "toIndex": 2
+    }
+  ],
+  "windowStart": "2026-12-14T06:30:00Z",
+  "windowEnd": "2026-12-14T07:30:00Z",
+  "referenceKind": "free_flow",
+  "freeFlowDurationSeconds": 2400,
+  "expectedDurationSeconds": 3000,
+  "trafficThresholdDelaySeconds": 300,
+  "trafficProbabilityPercent": 65,
+  "sampleCount": 180,
+  "samplePeriodStart": "2026-06-01T00:00:00Z",
+  "samplePeriodEnd": "2026-12-01T00:00:00Z",
+  "timeZone": "Europe/Berlin",
+  "durationPercentiles": {
+    "p50": 2700,
+    "p80": 3000,
+    "p90": 3360,
+    "p95": 3600
+  },
+  "method": "empirical_full_route",
+  "sourceIds": [
+    "mock"
+  ],
+  "calibrated": true
+}

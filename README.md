@@ -1,4 +1,15 @@
+## Beta 1.4.1 · Traffic DE
+
+Verkehrsdaten: Zusätzliche Prognose und Live-Prüfung sind getrennt wählbar. Einen eigenen HTTPS-Server zuerst testen, danach aktivieren. Für OSRM/Valhalla gehen Routenpunkte und Zeiten an diesen Server. Er kann auch Orts-, Land- und Bundesstraßen abdecken. Ohne Server bleibt die Autobahnprüfung verfügbar. Historisches Risiko bedeutet mindestens fünf Minuten über der Referenz, keine Garantie.
+
+[API](docs/TRAFFIC_SERVER_API.md) · [Provider](docs/TRAFFIC_PROVIDERS.md) · [QA](docs/TRAFFIC_QUALITY.md)
+
 <p align="center">
+
+## Entwicklung: Beta 1.4.1
+
+Optionale Autobahn-Stauprüfung mit Glockenübersicht und zusätzlicher Ladepunktquelle. [Bedienung, Datenfluss und Grenzen](docs/AUTOBAHN_ALERTS.md). Die öffentliche Version bleibt 1.4.0; 1.5 folgt erst nach Abnahme.
+
   <img src="branding/Applogo.png" alt="Drive Time Notifier" width="180">
 </p>
 

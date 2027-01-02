@@ -120,7 +120,8 @@ object AutomationNotifier {
         destination: String,
         arrivalMillis: Long,
         previousEndMillis: Long?,
-        trigger: String = "single-event"
+        trigger: String = "single-event",
+        reason: String? = null
     ) {
         if (!canNotify(context)) return
         createChannel(
@@ -175,7 +176,7 @@ object AutomationNotifier {
             language,
             "The route to $destination could not be calculated after two attempts.",
             "Die Route nach $destination konnte nach zwei Versuchen nicht berechnet werden."
-        ) + " " + triggerText
+        ) + " " + triggerText + reason?.let { " $it" }.orEmpty()
         val notification = NotificationCompat.Builder(context, FAILURE_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(tr(language, "Drive calculation failed", "Fahrtberechnung fehlgeschlagen"))

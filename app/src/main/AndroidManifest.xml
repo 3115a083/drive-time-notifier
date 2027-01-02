@@ -25,6 +25,8 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@style/Theme.DriveTimeNotifier">
 
+        <activity android:name=".traffic.TrafficRecalculateActivity" android:exported="false" android:excludeFromRecents="true" />
+
         <activity
             android:name=".automation.ShortcutActionActivity"
             android:exported="false"
@@ -105,6 +107,13 @@
         <receiver android:name=".automation.AutomationRetryReceiver" android:exported="false" />
         <receiver android:name=".automation.AutomationCancelReceiver" android:exported="false" />
         <receiver android:name=".automation.AutomationDuplicateReceiver" android:exported="false" />
+
+        <receiver android:name=".traffic.TrafficClockReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
 
         <receiver android:name=".automation.RescheduleReceiver" android:exported="false" android:enabled="false">
             <intent-filter>

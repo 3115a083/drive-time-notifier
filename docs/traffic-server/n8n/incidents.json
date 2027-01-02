@@ -1,0 +1,80 @@
+{
+  "name": "DTN incidents",
+  "active": false,
+  "nodes": [
+    {
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "v1/incidents",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Synthetic only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const out={\"schemaVersion\": 1, \"routeId\": \"sample\", \"generatedAt\": \"2026-12-14T06:55:00Z\", \"validUntil\": \"2026-12-14T07:00:00Z\", \"coveragePercent\": 100, \"coveredRanges\": [{\"fromIndex\": 0, \"toIndex\": 2}], \"incidents\": [{\"id\": \"evt\", \"sourceId\": \"mock\", \"category\": \"jam\", \"severity\": \"major\", \"observedAt\": \"2026-12-14T06:55:00Z\", \"startAt\": \"2026-12-14T06:45:00Z\", \"endAt\": null, \"fromIndex\": 0, \"toIndex\": 1, \"direction\": \"along_route\", \"delaySeconds\": 1200, \"closed\": false}]};\nconst q=$json.body;\nconst p=q?.geometry?.coordinates, t=Date.parse(q?.departureAt);\nif(q?.schemaVersion!==1 || !q.routeId || !Array.isArray(p) || p.length<2 || p.length>12000 || !Number.isFinite(t) || !p.every(a=>Array.isArray(a)&&a.length===2&&a.every(Number.isFinite)&&Math.abs(a[0])<=180&&Math.abs(a[1])<=90)) return [{json:{status:422,out:{error:\"request\"}}}];\nconst iso=ms=>new Date(ms).toISOString(), now=Date.now();\nObject.assign(out,{routeId:q.routeId,generatedAt:iso(now),validUntil:iso(now+240000),coveredRanges:[{fromIndex:0,toIndex:p.length-1}]});\nif(out.incidents) Object.assign(out.incidents[0],{observedAt:iso(now),startAt:iso(now-60000),toIndex:p.length-1});\nelse Object.assign(out,{windowStart:iso(t-3600000),windowEnd:iso(t+3600000),samplePeriodStart:iso(now-180*86400000),samplePeriodEnd:iso(now-86400000)});\nreturn [{json:{status:200,out}}];"
+      },
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "name": "Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.out }}",
+        "options": {
+          "responseCode": "={{ $json.status }}"
+        }
+      },
+      "position": [
+        520,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Synthetic only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Synthetic only": {
+      "main": [
+        [
+          {
+            "node": "Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  }
+}

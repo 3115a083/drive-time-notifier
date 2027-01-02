@@ -1,0 +1,30 @@
+[
+  {
+    "status": 400,
+    "retryAfter": null
+  },
+  {
+    "status": 401,
+    "retryAfter": null
+  },
+  {
+    "status": 403,
+    "retryAfter": null
+  },
+  {
+    "status": 413,
+    "retryAfter": null
+  },
+  {
+    "status": 422,
+    "retryAfter": null
+  },
+  {
+    "status": 429,
+    "retryAfter": 60
+  },
+  {
+    "status": 503,
+    "retryAfter": 60
+  }
+]

@@ -25,12 +25,23 @@ class PhotonSearchService(
         .readTimeout(7, TimeUnit.SECONDS)
         .callTimeout(8, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
-        .build()
+        .build(),
+    private val fallbackLookup: (suspend (String)->AddressSuggestion?)? = null
 ) {
+    companion object {
+        private val chosen=java.util.Collections.synchronizedMap(
+            object:LinkedHashMap<Pair<List<String>,String>,AddressSuggestion>(64,0.75f,true) {
+                override fun removeEldestEntry(eldest:MutableMap.MutableEntry<Pair<List<String>,String>,AddressSuggestion>?)=size>64
+            }
+        )
+        fun rememberChoice(endpoints:List<String>,value:AddressSuggestion) {
+            if(value.latitude?.let {it in -90.0..90.0}==true && value.longitude?.let {it in -180.0..180.0}==true) chosen.put(endpoints.distinct() to normalizedRoutingAddress(value.label),value)
+        }
+    }
     internal suspend fun testEndpoint() { searchEndpoint(baseUrl,"Berlin","en",null,1) }
 
     suspend fun suggest(query: String, language: String): List<AddressSuggestion> = withContext(Dispatchers.IO) {
-        val clean = query.trim()
+        val clean = normalizedRoutingAddress(query)
         if (clean.length < 3) return@withContext emptyList()
 
         val country = Locale.getDefault().country.trim().uppercase()
@@ -42,17 +53,26 @@ class PhotonSearchService(
     }
 
     suspend fun geocode(query: String): AddressSuggestion = withContext(Dispatchers.IO) {
-        val clean = query.trim()
+        val clean = normalizedRoutingAddress(query)
         require(clean.isNotBlank()) { "Address is empty." }
         de.drivetime.notifier.sharing.SharedDestination.coordinates(clean)?.let { (lat, lon) ->
             return@withContext AddressSuggestion(clean, lat, lon)
         }
-        val country = Locale.getDefault().country.trim().uppercase()
-        if (country.length == 2) {
-            search(clean, "en", country, 3).firstOrNull()?.let { return@withContext it }
+        chosen.get((listOf(baseUrl)+fallbackEndpoints).distinct() to clean)?.let {return@withContext it}
+        try {
+            val country = Locale.getDefault().country.trim().uppercase()
+            if (country.length == 2) {
+                search(clean, "en", country, 3).firstOrNull()?.let { return@withContext it }
+            }
+            search(clean, "en", null, 3).firstOrNull() ?: error("Address not found")
+        } catch (e:kotlinx.coroutines.CancellationException) { throw e }
+        catch (e:Exception) {
+            // Respect custom/private geocoder choices. Use the Android backend only for stock configuration.
+            if ((listOf(baseUrl)+fallbackEndpoints).all {it.trimEnd('/')=="https://photon.komoot.io"}) {
+                fallbackLookup?.invoke(clean)?.let {return@withContext it}
+            }
+            throw e
         }
-        search(clean, "en", null, 3).firstOrNull()
-            ?: error("Address not found: $clean")
     }
 
     private suspend fun search(
@@ -61,13 +81,9 @@ class PhotonSearchService(
         countryCode: String?,
         limit: Int
     ): List<AddressSuggestion> {
-        var failure: Exception? = null
-        for (endpoint in (listOf(baseUrl) + fallbackEndpoints).distinct()) {
-            try { return searchEndpoint(endpoint, query, language, countryCode, limit) }
-            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (error: Exception) { failure = error }
+        return firstNonEmptyLookup(listOf(baseUrl) + fallbackEndpoints) { endpoint ->
+            searchEndpoint(endpoint, query, language, countryCode, limit)
         }
-        throw failure ?: IllegalStateException("No Photon endpoint available.")
     }
 
     private suspend fun searchEndpoint(endpoint: String, query: String, language: String, countryCode: String?, limit: Int): List<AddressSuggestion> {
@@ -102,6 +118,8 @@ class PhotonSearchService(
                 for (i in 0 until features.length()) {
                     val feature = features.getJSONObject(i)
                     val coords = feature.optJSONObject("geometry")?.optJSONArray("coordinates") ?: continue
+                    val lat=coords.optDouble(1); val lon=coords.optDouble(0)
+                    if(lat !in -90.0..90.0 || lon !in -180.0..180.0) continue
                     val p = feature.optJSONObject("properties") ?: continue
                     val label = listOf(
                         p.optString("name"),

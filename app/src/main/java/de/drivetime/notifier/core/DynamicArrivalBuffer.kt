@@ -11,6 +11,25 @@ import kotlin.math.ceil
  * Providers without traffic awareness receive a slightly larger uncertainty allowance.
  */
 object DynamicArrivalBuffer {
+    fun extraMinutes(settings:AppSettings,route:de.drivetime.notifier.model.RouteEstimate):Int {
+        if(!settings.dynamicBufferEnabled)return 0
+        val percentile=when(settings.dynamicBufferLevel){
+            DynamicBufferLevel.LOW->80
+            DynamicBufferLevel.BALANCED->90
+            DynamicBufferLevel.CAUTIOUS->95
+        }
+        route.forecast?.reserve(route.durationSeconds,percentile)?.let {return it}
+        val effective=if(route.forecast?.expected!=null)settings.copy(routingProvider=de.drivetime.notifier.data.RoutingProvider.TOMTOM)
+            else if(route.forecastRequested && de.drivetime.notifier.data.RoutingProvider.fromId(route.providerId).trafficAware)
+                settings.copy(routingProvider=de.drivetime.notifier.data.RoutingProvider.fromId(route.providerId)) else settings
+        return extraMinutes(effective,route.durationSeconds,route.trafficDelaySeconds)
+    }
+
+    fun totalMinutes(settings:AppSettings,route:de.drivetime.notifier.model.RouteEstimate):Int {
+        val total=settings.bufferMinutes+extraMinutes(settings,route)
+        return if(route.forecast!=null)total else total.coerceIn(0,180)
+    }
+
     fun totalMinutes(
         settings: AppSettings,
         routeDurationSeconds: Long,

@@ -1,4 +1,19 @@
+## Beta 1.4.1 · Traffic DE
+
+Opt-in HTTPS traffic server, validated distributions and directed incidents, route-specific buffers, source settings, atomic quotas and synthetic server examples. New commercial live sources remain locked.
+
+[API](docs/TRAFFIC_SERVER_API.md) · [Provider](docs/TRAFFIC_PROVIDERS.md) · [QA](docs/TRAFFIC_QUALITY.md)
+
 # Changelog
+
+## 1.4.1 beta (2026-12-08)
+
+- Optional Autobahn traffic monitoring, default check 60 minutes before departure, with per-trip switches and deletion in the bell overview.
+- Directed motorway matching, buffer-aware risk warnings, bounded background work and explicit missing-data states.
+- Optional Autobahn charging locations supplement destination searches without live-occupancy claims.
+- Geocoder fallback continues after empty responses; next-drive failure notifications identify the failing stage.
+- Public 1.4.0 remains current. Public 1.5 is planned after beta acceptance.
+
 
 ## 1.4.0
 

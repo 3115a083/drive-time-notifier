@@ -1,4 +1,15 @@
+## Beta 1.4.1 · Traffic DE
+
+Traffic data: forecast and live monitoring are independent. Test and then enable your HTTPS server to send OSRM/Valhalla geometry and times for any covered road class. Motorway alerts remain available without a server. Historical risk means at least five minutes over reference, not a guarantee.
+
+[API](docs/TRAFFIC_SERVER_API.md) · [Provider](docs/TRAFFIC_PROVIDERS.md) · [QA](docs/TRAFFIC_QUALITY.md)
+
 <p align="center">
+
+## Development: beta 1.4.1
+
+Optional Autobahn traffic monitoring, a journey alert overview and an additional charging source. [Details and limitations](docs/AUTOBAHN_ALERTS.md). Public 1.4.0 remains current; 1.5 is a later release.
+
   <img src="branding/Applogo.png" alt="Drive Time Notifier" width="180">
 </p>
 
